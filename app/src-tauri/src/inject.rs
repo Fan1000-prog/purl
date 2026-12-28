@@ -80,9 +80,13 @@ fn inject_with(
     injector.paste()?;
 
     // Let the target app read the clipboard before restoring it.
-    sleep(Duration::from_millis(250));
-    if let Some(prev) = previous {
-        let _ = cb.set_text(&prev);
+    sleep(Duration::from_millis(750));
+    // Do not overwrite a clipboard update made by the user or target app
+    // while the paste was in flight. Only restore if our text is still there.
+    if cb.get_text().as_deref() == Some(text) {
+        if let Some(prev) = previous {
+            let _ = cb.set_text(&prev);
+        }
     }
     Ok(())
 }
@@ -193,6 +197,28 @@ mod tests {
         let mut cb = FakeClipboard(Some("old".into()));
         inject_with(&mut cb, &FakeInjector { paste_ok: true }, "new").unwrap();
         assert_eq!(cb.0.as_deref(), Some("old"));
+    }
+
+    #[test]
+    fn paste_does_not_overwrite_a_newer_clipboard_value() {
+        use std::cell::RefCell;
+        struct ChangingClipboard(RefCell<Option<String>>);
+        impl Clipboard for ChangingClipboard {
+            fn get_text(&mut self) -> Option<String> {
+                let mut value = self.0.borrow_mut();
+                if value.as_deref() == Some("new") {
+                    *value = Some("user copied something else".into());
+                }
+                value.clone()
+            }
+            fn set_text(&mut self, text: &str) -> Result<(), InjectError> {
+                *self.0.borrow_mut() = Some(text.into());
+                Ok(())
+            }
+        }
+        let mut cb = ChangingClipboard(RefCell::new(Some("old".into())));
+        inject_with(&mut cb, &FakeInjector { paste_ok: true }, "new").unwrap();
+        assert_eq!(cb.0.borrow().as_deref(), Some("user copied something else"));
     }
 
     #[test]
