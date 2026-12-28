@@ -25,6 +25,13 @@ fn main() {
         app_data.display()
     );
     if result.is_err() {
+        let dir = app_data.join("models").join(spec.id);
+        for file in spec.files {
+            if !dir.join(file.name).exists() {
+                eprintln!("First unverified file: {}", file.name);
+                break;
+            }
+        }
         std::process::exit(1);
     }
 }

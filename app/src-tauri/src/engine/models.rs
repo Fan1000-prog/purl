@@ -32,12 +32,19 @@ pub enum Kind {
     Llm,
 }
 
-/// Keep the revision aligned with the sizes and hashes below. Upstream\n/// replaces the quantized files in place on the default branch.
+/// Pin the original INT8 weights and the matching feature extractor separately.
 macro_rules! parakeet_url {
-    ($name:literal) => {
+    (weights, $name:literal) => {
+        parakeet_url!("676e7dfc730a954fba4463b3c03611ab513fa273", $name)
+    };
+    (assets, $name:literal) => {
+        parakeet_url!("14bad591109f9512ad41f964d38c55b3c5d4a67e", $name)
+    };
+    ($rev:literal, $name:literal) => {
         concat!(
             "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/",
-            "676e7dfc730a954fba4463b3c03611ab513fa273/",
+            $rev,
+            "/",
             $name
         )
     };
@@ -46,31 +53,31 @@ macro_rules! parakeet_url {
 static PARAKEET_FILES: [ModelFile; 5] = [
     ModelFile {
         name: "encoder-model.int8.onnx",
-        url: parakeet_url!("encoder-model.int8.onnx"),
+        url: parakeet_url!(weights, "encoder-model.int8.onnx"),
         size: 652_183_999,
         sha256: "6139d2fa7e1b086097b277c7149725edbab89cc7c7ae64b23c741be4055aff09",
     },
     ModelFile {
         name: "decoder_joint-model.int8.onnx",
-        url: parakeet_url!("decoder_joint-model.int8.onnx"),
+        url: parakeet_url!(weights, "decoder_joint-model.int8.onnx"),
         size: 18_202_004,
         sha256: "eea7483ee3d1a30375daedc8ed83e3960c91b098812127a0d99d1c8977667a70",
     },
     ModelFile {
         name: "nemo128.onnx",
-        url: parakeet_url!("nemo128.onnx"),
+        url: parakeet_url!(assets, "nemo128.onnx"),
         size: 139_764,
         sha256: "a9fde1486ebfcc08f328d75ad4610c67835fea58c73ba57e3209a6f6cf019e9f",
     },
     ModelFile {
         name: "vocab.txt",
-        url: parakeet_url!("vocab.txt"),
+        url: parakeet_url!(assets, "vocab.txt"),
         size: 93_939,
         sha256: "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d",
     },
     ModelFile {
         name: "config.json",
-        url: parakeet_url!("config.json"),
+        url: parakeet_url!(assets, "config.json"),
         size: 97,
         sha256: "666903c76b9798caf2c210afd4f6cd60b08a8dbf9800ec8d7a3bc0d2148ac466",
     },
@@ -169,12 +176,14 @@ mod tests {
 
     #[test]
     fn parakeet_urls_point_at_their_own_file() {
-        const HF_PK: &str = concat!(
-            "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/",
-            "676e7dfc730a954fba4463b3c03611ab513fa273/",
-        );
+        const BASE: &str = "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve";
         for f in find("parakeet-v3").unwrap().files {
-            assert_eq!(f.url, format!("{HF_PK}{}", f.name));
+            let revision = if f.name.ends_with(".int8.onnx") {
+                "676e7dfc730a954fba4463b3c03611ab513fa273"
+            } else {
+                "14bad591109f9512ad41f964d38c55b3c5d4a67e"
+            };
+            assert_eq!(f.url, format!("{BASE}/{revision}/{}", f.name));
         }
     }
 
