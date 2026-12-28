@@ -37,6 +37,14 @@ jobs:
         working-directory: .
         shell: bash
       - run: cargo fmt --check
+      # ort-sys copies DLLs into these paths even without example targets.
+      - name: Prepare ONNX Runtime copy destinations
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          foreach ($dir in @("target/debug", "target/debug/build")) {
+            New-Item -ItemType Directory -Force -Path "$dir/examples", "$dir/deps" | Out-Null
+          }
       - run: cargo clippy --all-targets -- -D warnings
       # Unit tests and everything under tests/ (integration tests).
       - run: cargo test

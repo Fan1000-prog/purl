@@ -107,21 +107,21 @@ fn inject_with(
         return Err(InjectError::ClipboardChanged);
     }
     if let Err(e) = check() {
-        restore_if_unchanged(cb, previous, text);
+        restore_if_unchanged(cb, previous.as_deref(), text);
         return Err(e);
     }
     injector.paste()?;
 
     // Let the target app read the clipboard before restoring it.
     sleep(Duration::from_millis(750));
-    restore_if_unchanged(cb, previous, text);
+    restore_if_unchanged(cb, previous.as_deref(), text);
     Ok(())
 }
 
-fn restore_if_unchanged(cb: &mut dyn Clipboard, previous: Option<String>, ours: &str) {
+fn restore_if_unchanged(cb: &mut dyn Clipboard, previous: Option<&str>, ours: &str) {
     if cb.get_text().as_deref() == Some(ours) {
         if let Some(prev) = previous {
-            let _ = cb.set_text(&prev);
+            let _ = cb.set_text(prev);
         } else {
             cb.clear_text();
         }
@@ -150,14 +150,14 @@ pub fn capture_selection(
     sleep(Duration::from_millis(80));
 
     if let Err(e) = check_target(target).and_then(|_| crate::platform::injector().copy()) {
-        restore_if_unchanged(&mut cb, previous, CAPTURE_SENTINEL);
+        restore_if_unchanged(&mut cb, previous.as_deref(), CAPTURE_SENTINEL);
         return Err(e);
     }
     // Give the frontmost app a beat to service the copy event.
     sleep(Duration::from_millis(180));
 
     if let Err(e) = check_target(target) {
-        restore_if_unchanged(&mut cb, previous, CAPTURE_SENTINEL);
+        restore_if_unchanged(&mut cb, previous.as_deref(), CAPTURE_SENTINEL);
         return Err(e);
     }
     match cb.get_text() {
@@ -165,7 +165,7 @@ pub fn capture_selection(
             Ok((Some(text), previous))
         }
         _ => {
-            restore_if_unchanged(&mut cb, previous, CAPTURE_SENTINEL);
+            restore_if_unchanged(&mut cb, previous.as_deref(), CAPTURE_SENTINEL);
             Ok((None, previous))
         }
     }
@@ -175,7 +175,7 @@ pub fn capture_selection(
 /// before a transform).
 pub fn restore_clipboard(previous: &Option<String>, selection: &str) {
     if let Ok(mut cb) = arboard::Clipboard::new() {
-        restore_if_unchanged(&mut cb, previous.clone(), selection);
+        restore_if_unchanged(&mut cb, previous.as_deref(), selection);
     }
 }
 
@@ -207,7 +207,7 @@ mod tests {
     #[test]
     fn restore_preserves_new_copies_and_clears_temporary_text() {
         let mut cb = FakeClipboard(Some("user copy".into()));
-        restore_if_unchanged(&mut cb, Some("old".into()), "ours");
+        restore_if_unchanged(&mut cb, Some("old"), "ours");
         assert_eq!(cb.0.as_deref(), Some("user copy"));
         restore_if_unchanged(&mut cb, None, "user copy");
         assert_eq!(cb.0, None);
