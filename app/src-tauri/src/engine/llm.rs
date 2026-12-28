@@ -63,6 +63,7 @@ pub(crate) fn request_body(system: &str, user: &str) -> serde_json::Value {
             { "role": "user", "content": user },
         ],
         "temperature": 0.1,
+        "cache_prompt": true,
         "max_tokens": max_tokens,
         "chat_template_kwargs": { "enable_thinking": false },
     })
