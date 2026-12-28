@@ -801,8 +801,19 @@ mod tests {
     #[test]
     #[ignore = "needs llama-server and the 1.4 GB Qwen3.5-2B model; run: cargo test -- --ignored smart_real"]
     fn smart_real_cleans_fillers() {
+        check_real_cleanup(Duration::from_secs(6));
+    }
+
+    /// Isolate output quality on virtual runners without GPU acceleration.
+    /// The six-second test above remains the desktop latency requirement.
+    #[test]
+    #[ignore = "needs llama-server and the 1.4 GB Qwen3.5-2B model"]
+    fn real_cleanup_quality_on_cpu() {
+        check_real_cleanup(Duration::from_secs(60));
+    }
+
+    fn check_real_cleanup(budget: Duration) {
         let llm = crate::engine::llm::tests::real_engine();
-        let budget = Duration::from_secs(6);
         // Cold: the server starts inside the first call's budget... or not,
         // so warm it the way a dictation does, while the user talks.
         llm.warm();
