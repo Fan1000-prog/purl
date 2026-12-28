@@ -2,7 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 
 // The redesigned screens against the dev-only Tauri mock (src/dev/mock-tauri.ts).
 const SCREENS = [
-  { view: "home", title: "Ready when you are." },
+  { view: "home", title: "Dictation" },
   { view: "dictionary", title: "Dictionary" },
   { view: "snippets", title: "Snippets" },
   { view: "transforms", title: "Transforms" },
@@ -35,7 +35,7 @@ for (const scheme of ["light", "dark"] as const) {
       await expect(page.locator(`.nav-btn[data-view="${s.view}"]`)).toHaveAttribute("aria-current", "page");
     }
     const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    expect(bg).toBe(scheme === "light" ? "rgb(247, 241, 232)" : "rgb(18, 16, 14)"); // Cream / Night
+    expect(bg).toBe(scheme === "light" ? "rgb(250, 251, 250)" : "rgb(23, 27, 26)");
     expect(errors).toEqual([]);
   });
 }
@@ -77,9 +77,27 @@ test("Home: last dictation toggles cleaned and raw, and updates on a new result"
   await expect(page.locator("#last-text")).toHaveText("hey sam thanks for the notes ill send the deck by friday");
   await page.getByRole("radio", { name: "Cleaned" }).click();
   await page.evaluate(() => window.__purlMock!.dictate("Testing Purl, one two three."));
-  await expect(page.locator("#home-title")).toHaveText("Sent.");
+  await expect(page.locator("#home-title")).toHaveText("Text ready");
   await expect(page.locator("#home-state")).toHaveAttribute("data-state", "done");
   await expect(page.locator("#last-text")).toHaveText("Testing Purl, one two three.");
+});
+
+test("Home distinguishes a transcript from clipboard fallback and recovers from errors", async ({ page }) => {
+  await open(page, "&models=ready&ax=denied");
+  await expect(page.locator("#home-output")).toHaveText("Let go to copy.");
+  await page.evaluate(() => {
+    window.__purlMock!.emit("state", "processing");
+    window.__purlMock!.emit("result", { raw: "hello", cleaned: "Hello" });
+  });
+  await expect(page.locator("#toggle-btn")).toBeDisabled();
+  await page.evaluate(() => window.__purlMock!.emit("state", "copied"));
+  await expect(page.locator("#note")).toContainText("Paste with ⌘V");
+  await page.evaluate(() => {
+    window.__purlMock!.emit("state", "processing");
+    window.__purlMock!.emit("pipeline-error", "Clipboard unavailable");
+  });
+  await expect(page.locator("#toggle-btn")).toBeEnabled();
+  await expect(page.locator("#note")).toHaveText("Clipboard unavailable");
 });
 
 test("Home banners: Accessibility denied, speech model missing, speech failed", async ({ page }) => {
@@ -156,7 +174,7 @@ test("macOS: Home and Settings say hold to talk", async ({ page }) => {
   await expect(page.locator("#home-hint")).toHaveText("Hold ⌘⇧Space and talk. Let go to paste.");
   await go(page, "settings");
   await expect(page.locator("#view-settings .setting", { hasText: "Hotkey" }).locator(".setting-help")).toHaveText(
-    "Hold it and talk. Let go to paste.",
+    "Hold to talk. Release to finish.",
   );
 });
 

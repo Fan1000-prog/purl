@@ -6,13 +6,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { EngineState, HistoryEntry } from "../types";
-import { onViewShow, prettyHotkey, switchView, type TranscriptPayload } from "../main";
+import { getSettings, onViewShow, prettyHotkey, switchView, type TranscriptPayload } from "../main";
 import { mountModelDownload, type ModelDownload } from "../components/model-download";
 import { confirmButton } from "../components/confirm-button";
 import { onRadio, setRadio } from "../components/radio-group";
 import { SPEECH_MODEL, watchSpeechEngine } from "../engine";
 import { getStatus } from "../status";
-import { privacySettingsUrl } from "../platform";
+import { platform, privacySettingsUrl } from "../platform";
 import { renderStats } from "./insights";
 import type { Trust } from "../types";
 import { mountOrb, type OrbHandle, type OrbState } from "../brand/components";
@@ -52,17 +52,19 @@ function renderHero() {
   const [title, state]: [string, HeroState] =
     dictation === "recording" ? ["Listening…", "listening"]
     : dictation === "processing" ? ["Tidying up…", "thinking"]
-    : dictation === "done" ? ["Sent.", "done"]
+    : dictation === "done" ? ["Text ready", "done"]
     : stt.state === "loading" ? ["Warming up…", "thinking"]
     : stt.state === "missing" ? ["One more step.", "blocked"]
     : stt.state === "failed" ? ["Speech isn't working.", "blocked"]
-    : ["Ready when you are.", "idle"];
-  $("home-title").textContent = title;
+    : ["Dictation", "idle"];
+  if ($("home-title").textContent !== title) $("home-title").textContent = title;
+  $("home-output").textContent = pasteTrust === "denied" || getSettings()?.inject_mode === "clipboard_only"
+    ? "Let go to copy." : "Let go to paste.";
   $("home-state").dataset.state = state;
   if (orb && orb.state !== ORB[state]) orb.set(ORB[state]);
 
   const btn = $<HTMLButtonElement>("toggle-btn");
-  btn.textContent = dictation === "recording" ? "Stop and send" : "Start dictation";
+  btn.textContent = dictation === "recording" ? "Stop dictation" : "Start dictation";
   btn.disabled = dictation === "processing" || !(ready || stt.state === "loading");
   btn.classList.toggle("is-recording", dictation === "recording");
 }
@@ -128,6 +130,7 @@ function renderLast() {
   $("last-meta").hidden = !has;
   $("last-empty").hidden = has;
   const toggle = $("view-home").querySelector<HTMLElement>(".segmented")!;
+  toggle.hidden = !has;
   setRadio(toggle, (b) => (b.dataset.show === "raw") === showRaw);
   toggle.querySelectorAll<HTMLButtonElement>("button").forEach((b) => (b.disabled = !has));
   if (!last) return;
@@ -150,6 +153,8 @@ function copyButton(text: () => string): HTMLButtonElement {
     void navigator.clipboard.writeText(text()).then(() => {
       copy.textContent = "Copied";
       setTimeout(() => (copy.textContent = "Copy"), 1200);
+    }).catch(() => {
+      $("note").textContent = "Couldn’t copy. Select the text and copy it manually.";
     });
   });
   copy.className = "btn btn-quiet";
@@ -210,13 +215,14 @@ async function refreshLast() {
 }
 
 function refreshAll() {
+  renderHero();
   void refreshLast();
   void refreshHistory();
   void renderStats($("home-stats"));
 }
 
 export function initHome() {
-  orb = mountOrb($("home-orb"), { size: 184 });
+  orb = mountOrb($("home-orb"), { size: 88 });
   void listen<number>("audio-level", (e) => orb?.level(micLevel(e.payload)));
   $("toggle-btn").addEventListener("click", () => void invoke("toggle_recording"));
 
@@ -232,26 +238,36 @@ export function initHome() {
   });
 
   void listen<string>("state", (e) => {
-    if (e.payload !== "recording" && e.payload !== "processing" && e.payload !== "idle") return;
-    // A finished dictation shows "Sent." for a moment before idle wins.
-    if (e.payload === "idle" && dictation === "done") return;
+    const state = e.payload;
+    if (state === "done" || state === "copied") {
+      clearTimeout(doneTimer);
+      dictation = "done";
+      $("note").textContent = state === "copied"
+        ? `Copied to clipboard. Paste with ${platform() === "windows" ? "Ctrl+V" : "⌘V"}.`
+        : "";
+      renderHero();
+      doneTimer = setTimeout(() => {
+        dictation = "idle";
+        renderHero();
+      }, DONE_MS);
+      return;
+    }
+    if (state !== "recording" && state !== "processing" && state !== "idle") return;
+    if (state === "idle" && dictation === "done") return;
+    if (state === "recording") $("note").textContent = "";
     clearTimeout(doneTimer);
-    dictation = e.payload;
+    dictation = state;
     renderHero();
   });
+  // A transcript can be ready before the paste attempt finishes.
   void listen<TranscriptPayload>("result", (e) => {
     last = e.payload;
-    $("note").textContent = "";
-    dictation = "done";
-    renderHero();
     renderLast();
-    clearTimeout(doneTimer);
-    doneTimer = setTimeout(() => {
-      dictation = "idle";
-      renderHero();
-    }, DONE_MS);
   });
   void listen<string>("pipeline-error", (e) => {
+    clearTimeout(doneTimer);
+    dictation = "idle";
+    renderHero();
     $("note").textContent = e.payload;
   });
 

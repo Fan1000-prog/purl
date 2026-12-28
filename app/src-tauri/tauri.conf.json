@@ -33,7 +33,8 @@
         "resizable": false,
         "shadow": false,
         "focus": false,
-        "acceptFirstMouse": false
+        "focusable": false,
+        "acceptFirstMouse": true
       }
     ],
     "security": {

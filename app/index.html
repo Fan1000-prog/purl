@@ -49,11 +49,12 @@
           <div class="home-hero">
             <div id="home-state" class="home-orb" data-state="idle" aria-hidden="true"><div id="home-orb"></div></div>
             <div class="home-hero-text">
-              <h1 id="home-title" class="page-title">Ready when you are.</h1>
-              <p id="home-hint" class="muted">Hold <kbd id="hotkey-label">⌘⇧Space</kbd> and talk. Let go to paste.</p>
+              <h1 id="home-title" aria-live="polite" class="page-title">Dictation</h1>
+              <p id="home-hint" class="muted">Hold <kbd id="hotkey-label">⌘⇧Space</kbd> and talk. <span id="home-output">Let go to paste.</span></p>
             </div>
             <button id="toggle-btn" class="btn btn-primary" type="button">Start dictation</button>
           </div>
+          <p id="note" class="warn-text" role="status"></p>
           <div id="home-offer"></div>
 
           <section class="panel" aria-labelledby="last-title">
@@ -66,13 +67,13 @@
             </div>
             <p id="last-text" class="last-text"></p>
             <div id="last-meta" class="row-meta"></div>
-            <p id="last-empty" class="empty">Nothing yet. Your last dictation will show here, both as you said it and as Purl cleaned it up.</p>
+            <p id="last-empty" class="empty">Your transcript will appear here.</p>
           </section>
 
-          <section class="panel" aria-labelledby="today-title">
-            <h2 id="today-title" class="panel-title">Today</h2>
+          <details>
+            <summary class="panel-title">Dictation stats</summary>
             <div id="home-stats" class="stats"></div>
-          </section>
+          </details>
 
           <section class="panel" aria-labelledby="history-title">
             <div class="panel-head">
@@ -80,10 +81,9 @@
               <button id="clear-history-btn" class="btn btn-quiet" type="button">Clear history</button>
             </div>
             <ul id="history-list" class="list"></ul>
-            <p id="history-empty" class="empty hidden">No dictations yet. They stay on this computer, and you can clear them any time.</p>
+            <p id="history-empty" class="empty hidden">History stays on this computer.</p>
             <p id="history-error" class="error-state hidden" role="alert"></p>
           </section>
-          <p id="note" class="warn-text" role="status"></p>
         </section>
 
         <!-- ==================== DICTIONARY ==================== -->
@@ -97,7 +97,7 @@
           </form>
           <p id="dict-msg" class="form-msg" role="status"></p>
           <ul id="dict-list" class="list"></ul>
-          <p id="dict-empty" class="empty hidden">Your dictionary is empty. Add a name Purl keeps getting wrong, and it will spell it right from then on.</p>
+          <p id="dict-empty" class="empty hidden">No words added yet.</p>
           <p id="dict-error" class="error-state hidden" role="alert"></p>
 
           <section id="learned-section" class="panel" aria-labelledby="learned-title">
@@ -126,7 +126,7 @@
             </div>
           </form>
           <ul id="snippet-list" class="list"></ul>
-          <p id="snippet-empty" class="empty hidden">No snippets yet. Add one for anything you type often: an address, a link, a sign-off.</p>
+          <p id="snippet-empty" class="empty hidden">No snippets yet.</p>
           <p id="snippet-error" class="error-state hidden" role="alert"></p>
         </section>
 
@@ -151,7 +151,7 @@
           <section class="panel settings-group" aria-labelledby="set-dictation">
             <h2 id="set-dictation" class="panel-title">Dictation</h2>
             <div class="setting">
-              <div class="setting-text"><div class="setting-name">Hotkey</div><div class="setting-help muted">Hold it and talk. Let go to paste.</div></div>
+              <div class="setting-text"><div class="setting-name">Hotkey</div><div class="setting-help muted">Hold to talk. Release to finish.</div></div>
               <div id="hotkey-recorder"></div>
             </div>
             <div class="setting setting-wide">

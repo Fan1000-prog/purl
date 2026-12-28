@@ -3,8 +3,46 @@
 use super::{TextInjector, Trust};
 use crate::inject::InjectError;
 use crate::voice_commands::Key;
+use std::ffi::{c_char, c_void};
 use std::thread::sleep;
 use std::time::Duration;
+
+#[link(name = "objc")]
+extern "C" {
+    fn objc_getClass(name: *const c_char) -> *const c_void;
+    fn sel_registerName(name: *const c_char) -> *const c_void;
+    fn objc_msgSend();
+    fn objc_autoreleasePoolPush() -> *mut c_void;
+    fn objc_autoreleasePoolPop(pool: *mut c_void);
+}
+
+/// Use the app receiving keys, not the owner of the topmost visible window.
+/// NSWorkspace doesn't require reading the user's text or screen contents.
+pub fn foreground_target() -> Option<u64> {
+    // SAFETY: match the method signatures exactly (object pointers and pid_t).
+    // Messaging nil returns zero for these types. The pipeline also calls this
+    // from worker threads without an AppKit event loop to drain the pool.
+    let pid = unsafe {
+        let pool = objc_autoreleasePoolPush();
+        let object: unsafe extern "C" fn(*const c_void, *const c_void) -> *const c_void =
+            std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+        let integer: unsafe extern "C" fn(*const c_void, *const c_void) -> i32 =
+            std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+        let workspace = object(
+            objc_getClass(c"NSWorkspace".as_ptr()),
+            sel_registerName(c"sharedWorkspace".as_ptr()),
+        );
+        let app = object(
+            workspace,
+            sel_registerName(c"frontmostApplication".as_ptr()),
+        );
+        let pid = integer(app, sel_registerName(c"processIdentifier".as_ptr()));
+        objc_autoreleasePoolPop(pool);
+        pid
+    };
+    let pid = u32::try_from(pid).ok()?;
+    super::external_target(pid, u64::from(pid))
+}
 
 /// kVK_ANSI_V
 const KEYCODE_V: u16 = 9;
@@ -132,19 +170,10 @@ fn send_keystroke(keycode: u16, with_command: bool) -> Result<(), InjectError> {
 /// its raw `AVAuthorizationStatus` (0 notDetermined, 1 restricted, 2 denied,
 /// 3 authorized). Reading it never prompts.
 pub fn mic_authorization_status() -> isize {
-    use std::ffi::{c_char, c_void};
-
     #[link(name = "AVFoundation", kind = "framework")]
     extern "C" {
         static AVMediaTypeAudio: *const c_void;
     }
-    #[link(name = "objc")]
-    extern "C" {
-        fn objc_getClass(name: *const c_char) -> *const c_void;
-        fn sel_registerName(name: *const c_char) -> *const c_void;
-        fn objc_msgSend();
-    }
-
     unsafe {
         let class = objc_getClass(c"AVCaptureDevice".as_ptr());
         if class.is_null() {

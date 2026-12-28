@@ -81,7 +81,7 @@ button {
   min-height: 36px;
   padding: 0 16px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
   font-weight: 500;
   cursor: pointer;

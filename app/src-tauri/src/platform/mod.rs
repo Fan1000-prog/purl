@@ -11,6 +11,16 @@ use crate::inject::InjectError;
 use crate::voice_commands::Key;
 use std::path::{Path, PathBuf};
 
+#[cfg(target_os = "macos")]
+pub use mac::foreground_target;
+#[cfg(windows)]
+pub use windows::foreground_target;
+
+/// Unknown targets and Purl's own windows must never receive automatic input.
+fn external_target(pid: u32, target: u64) -> Option<u64> {
+    (pid != 0 && pid != std::process::id() && target != 0).then_some(target)
+}
+
 /// Whether this process may synthesize keystrokes into other apps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -155,6 +165,16 @@ pub fn sidecar_path(resource_dir: &Path, name: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_known_external_targets_can_receive_input() {
+        let own = std::process::id();
+        let other = if own == 1 { 2 } else { 1 };
+        assert_eq!(external_target(0, 42), None);
+        assert_eq!(external_target(own, 42), None);
+        assert_eq!(external_target(other, 0), None);
+        assert_eq!(external_target(other, 42), Some(42));
+    }
 
     #[test]
     fn sidecar_path_adds_exe_only_on_windows() {

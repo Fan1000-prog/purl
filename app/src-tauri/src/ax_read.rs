@@ -414,6 +414,9 @@ mod mac {
         let subrole = attr(focused.0, "AXSubrole")
             .and_then(|o| to_string(o.0))
             .unwrap_or_default();
+        if subrole == "AXSecureTextField" {
+            return "secure field".into();
+        }
         let (value_err, value) = attr_checked(focused.0, "AXValue");
         let (sel_err, _) = attr_checked(focused.0, "AXSelectedText");
         // Length only, never the text itself.

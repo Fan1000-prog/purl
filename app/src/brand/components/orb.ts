@@ -22,7 +22,7 @@ export interface OrbHandle {
 }
 
 const STATES: readonly OrbState[] = ["idle", "listening", "polishing", "done"];
-const SPOKEN: Record<OrbState, string> = { idle: "Ready", listening: "Listening", polishing: "Polishing", done: "Sent clean" };
+const SPOKEN: Record<OrbState, string> = { idle: "Ready", listening: "Listening", polishing: "Polishing", done: "Text ready" };
 
 const WAVE_POINTS = 48;
 const WAVE_STROKES = [

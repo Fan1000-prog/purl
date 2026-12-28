@@ -23,7 +23,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  width: 208px;
+  width: 178px;
   height: 100vh;
   flex: none;
   padding: 22px 12px 16px;
@@ -48,7 +48,7 @@ body {
   width: 100%;
   padding: 8px 12px;
   border: 1px solid transparent;
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   background: none;
   color: var(--muted);
   font-weight: 500;
@@ -65,17 +65,7 @@ body {
 .nav-btn.active {
   color: var(--text);
   background: var(--surface);
-  border-color: var(--line);
-}
-
-/* The breath bead marks where you are. */
-.nav-btn.active::after {
-  content: "";
-  width: 6px;
-  height: 6px;
-  margin-left: auto;
-  border-radius: 50%;
-  background: var(--bead);
+  font-weight: 650;
 }
 
 .nav-btn svg {
@@ -92,11 +82,6 @@ body {
   margin-left: auto;
   border-radius: 50%;
   background: var(--warn);
-}
-
-/* The update badge takes the bead's place. */
-.nav-settings.active:has(.update-badge:not(.hidden))::after {
-  display: none;
 }
 
 #content {
@@ -135,9 +120,6 @@ body {
   .nav-btn {
     justify-content: center;
     padding: 10px;
-  }
-  .nav-btn.active::after {
-    display: none;
   }
   .nav-btn span:not(.update-badge) {
     position: absolute;
@@ -180,25 +162,21 @@ body {
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 20px 22px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-xl);
-  background: var(--surface);
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
 }
 
 .panel-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
 
-/* Section names are small mono eyebrows; the page title carries the serif. */
 .panel-title {
-  font: 500 11px/1.2 var(--font-mono);
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--muted);
+  font: 620 15px/1.4 var(--font-ui);
+  color: var(--text);
 }
 
 .panel p {
@@ -226,11 +204,7 @@ body {
 
 .empty {
   margin: 0;
-  padding: 22px 18px;
-  border: 1px dashed var(--line);
-  border-radius: var(--radius-md);
   color: var(--muted);
-  text-align: center;
 }
 
 .error-state {
@@ -276,7 +250,7 @@ body {
   flex: none;
   padding: 3px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   background: var(--bg);
 }
 
@@ -284,7 +258,7 @@ body {
   min-height: 28px;
   padding: 0 14px;
   border: none;
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   background: none;
   color: var(--muted);
   font-weight: 500;
@@ -319,14 +293,11 @@ body {
 }
 
 .list-item {
-  padding: 12px 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--surface);
+  padding: 10px 0;
 }
 
-.panel .list-item {
-  background: var(--bg);
+.list-item + .list-item {
+  border-top: 1px solid var(--line);
 }
 
 .list-row {
@@ -357,7 +328,7 @@ body {
   align-items: center;
   gap: 4px 12px;
   color: var(--muted);
-  font: 400 12px/1.4 var(--font-mono);
+  font: 400 13px/1.4 var(--font-ui);
 }
 
 .row-meta .btn {
@@ -366,32 +337,24 @@ body {
 
 /* ---------- home ---------- */
 
-/* The hero sits on a soft atmospheric field (fern top-left, terracotta
-   bottom-right) with the voice orb on it. Text sits on --surface-level
-   contrast: the field tints are faint enough that --text / --muted keep
-   their --surface ratios (checked as "hero" in contrast.mjs). */
 .home-hero {
-  position: relative;
   display: flex;
   align-items: center;
-  gap: 24px;
-  padding: 24px 24px 24px 20px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-xl);
-  background:
-    radial-gradient(120% 140% at 0% 0%, var(--field-a), transparent 55%),
-    radial-gradient(120% 140% at 100% 100%, var(--field-b), transparent 60%),
-    var(--surface);
-  overflow: hidden;
+  gap: 16px;
 }
 
-/* The orb's layout box; data-state mirrors the hero state. The orb itself is
-   larger and centred on it, so its glow bleeds past the box. */
+#home-offer:empty,
+#note:empty,
+.purl-orb__glow,
+.purl-orb__ring {
+  display: none;
+}
+
 .home-orb {
   position: relative;
   flex: none;
-  width: 132px;
-  height: 132px;
+  width: 56px;
+  height: 56px;
 }
 
 #home-orb {
@@ -446,7 +409,12 @@ body {
   overflow-wrap: anywhere;
 }
 
+summary.panel-title {
+  cursor: pointer;
+}
+
 .stats {
+  margin-top: 12px;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
   gap: 12px;
@@ -459,15 +427,14 @@ body {
 }
 
 .stat-num {
-  font-family: var(--font-display);
-  font-size: 34px;
-  line-height: 1.05;
+  font-size: 18px;
+  font-weight: 550;
   font-variant-numeric: tabular-nums;
 }
 
 .stat-label {
   color: var(--muted);
-  font: 400 12px/1.3 var(--font-mono);
+  font: 400 13px/1.3 var(--font-ui);
 }
 
 .history-item {
@@ -701,7 +668,7 @@ body {
   height: 24px;
   margin: 0;
   border: 1px solid var(--control-line);
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   background: var(--bg);
   cursor: pointer;
   transition: background 0.15s ease, border-color 0.15s ease;
@@ -809,7 +776,7 @@ body {
   margin-top: 6px;
 }
 
-/* ---------- celebrate: a quiet toast with the done ripple ---------- */
+/* ---------- celebrate: brief feedback ---------- */
 
 #celebrate-root {
   position: fixed;
@@ -817,36 +784,6 @@ body {
   pointer-events: none;
   z-index: 999;
   overflow: hidden;
-}
-
-.confetti-burst {
-  position: absolute;
-  top: 0;
-  left: 50%;
-  width: 0;
-  height: 0;
-}
-
-.confetti-piece {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  opacity: 0;
-  animation: confetti-fall var(--duration) var(--delay) cubic-bezier(0.15, 0.6, 0.4, 1) forwards;
-}
-
-@keyframes confetti-fall {
-  0% {
-    opacity: 1;
-    transform: translate(0, -10px) scale(1);
-  }
-  100% {
-    opacity: 0;
-    transform: translate(var(--x), var(--fall, 160px)) scale(0.4);
-  }
 }
 
 .celebrate-toast {
@@ -860,34 +797,19 @@ body {
   opacity: 0;
   padding: 10px 18px 10px 14px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
   box-shadow: var(--shadow-md);
   color: var(--text);
   font-weight: 500;
-  white-space: nowrap;
+  max-width: 90vw;
+  overflow-wrap: anywhere;
   transition: opacity 0.2s ease, transform 0.2s ease;
-}
-
-/* The breath bead leads every toast. */
-.celebrate-toast::before {
-  content: "";
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--bead);
 }
 
 .celebrate-toast.in {
   opacity: 1;
   transform: translate(-50%, 0);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .confetti-piece {
-    display: none;
-  }
 }
 
 .transform-grid > .error-state {

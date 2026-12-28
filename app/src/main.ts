@@ -125,10 +125,6 @@ window.addEventListener("DOMContentLoaded", () => {
 
   void listen<TranscriptPayload>("result", () => {
     refreshers["home"]?.();
-    // `result` only fires on a successful run; failures arrive as
-    // `pipeline-error`. Not conditioned on `used_llm`: falling back to Fast
-    // cleanup still delivered the user's words.
-    celebrate("Your words are ready.");
   });
   void listen<string>("transform-result", (e) => {
     celebrate(`"${e.payload}" applied. Your text is ready.`);

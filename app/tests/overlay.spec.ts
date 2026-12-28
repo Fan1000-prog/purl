@@ -53,7 +53,8 @@ const STATES = [
   { name: "idle", drive: async (_: Page) => {}, pill: "idle", label: "Hold ⌘ ⇧ Space" },
   { name: "listening", drive: (p: Page) => emit(p, "state", "recording"), pill: "listening", label: "00:00" },
   { name: "polishing", drive: (p: Page) => emit(p, "state", "processing"), pill: "polishing", label: "Polishing" },
-  { name: "sent", drive: (p: Page) => emit(p, "result", { cleaned: "hi" }), pill: "sent", label: "Sent clean" },
+  { name: "sent", drive: (p: Page) => emit(p, "state", "done"), pill: "sent", label: "Paste requested" },
+  { name: "copied", drive: (p: Page) => emit(p, "state", "copied"), pill: "sent", label: "Copied — ⌘V" },
   { name: "error", drive: (p: Page) => emit(p, "state", "error"), pill: "error", label: "Didn't catch that" },
 ];
 
@@ -134,9 +135,9 @@ test("clicking the idle pill starts dictation; processing reports no hit rect", 
   expect(await lastHitRect(page)).toBeNull();
 });
 
-test("'Sent clean' clears back to idle, and recording overrides it at once", async ({ page }) => {
+test("'Paste requested' clears back to idle, and recording overrides it at once", async ({ page }) => {
   await open(page);
-  await emit(page, "result", {});
+  await emit(page, "state", "done");
   await expect(page.locator("#capsule")).toHaveAttribute("data-state", "sent");
   await emit(page, "state", "recording");
   await expect(page.locator("#capsule")).toHaveAttribute("data-state", "listening");
@@ -147,7 +148,7 @@ test("'Sent clean' clears back to idle, and recording overrides it at once", asy
 test("transform caption with countdown fits the window", async ({ page }) => {
   await open(page);
   await emit(page, "transform-result", "Polish email");
-  await expect.poll(() => label(page)).toBe('"Polish email" applied');
+  await expect.poll(() => label(page)).toBe('"Polish email" ready');
   await expect(page.locator("#countdown")).toBeVisible();
   await settle(page);
   await expectInsideWindow(page);
@@ -251,4 +252,11 @@ test("a hit rect Rust didn't take is sent again", async ({ page }) => {
 test("the pill's tooltip says hold to talk", async ({ page }) => {
   await open(page);
   await expect(page.locator("#pill")).toHaveAttribute("title", "Hold your dictation hotkey and talk");
+});
+
+test("a transcript alone never signals delivery", async ({ page }) => {
+  await open(page);
+  await emit(page, "state", "processing");
+  await emit(page, "result", { cleaned: "hi" });
+  await expect(page.locator("#capsule")).toHaveAttribute("data-state", "polishing");
 });

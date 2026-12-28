@@ -95,9 +95,16 @@ rewrites it with Smart cleanup on your computer, and pastes the result.
 
 ### The clipboard
 
-To paste, Purl puts the text on the clipboard, presses paste for you, then
-puts back what was on your clipboard before. If the paste fails, it leaves
-your text on the clipboard so you don't lose it.
+Purl temporarily uses the system clipboard to paste. Other apps and
+clipboard managers may see or retain this text. After requesting a paste,
+Purl checks for its own text before restoring previous plain text or clearing
+the temporary copy. Images and rich formatting are not preserved.
+
+Purl checks the foreground app on macOS and the foreground window on Windows.
+These checks cannot distinguish every field or browser tab. Keep the cursor
+in the intended field until processing finishes. If the target changes or
+paste permission is missing, Purl copies the dictation for manual paste.
+A paste request does not confirm that the receiving app inserted the text.
 
 ## Text from other apps is treated as data
 

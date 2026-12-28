@@ -277,7 +277,7 @@ function install() {
         const text = "Can we move the standup to 10 tomorrow?";
         history.push({ ts: Math.floor(Date.now() / 1000), raw: "um can we move the standup to ten tomorrow", cleaned: text, used_llm: false, record_ms: 2500, transcribe_ms: 200, cleanup_ms: 1, words: 8 });
         emit("result", { raw: "um can we move the standup to ten tomorrow", cleaned: text, used_llm: false, note: null, transcribe_ms: 200, cleanup_ms: 1 });
-        emit("state", "idle");
+        emit("state", "done");
       }, 1400);
       return null;
     },
@@ -317,7 +317,7 @@ function install() {
         const words = text.split(/\s+/).length;
         history.push({ ts: Math.floor(Date.now() / 1000), raw: text, cleaned: text, used_llm: false, record_ms: 2000, transcribe_ms: 200, cleanup_ms: 1, words });
         emit("result", { raw: text, cleaned: text, used_llm: false, note: null, transcribe_ms: 200, cleanup_ms: 1 });
-        emit("state", "idle");
+        emit("state", "done");
       }, 300);
     },
   };

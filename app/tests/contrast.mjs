@@ -34,11 +34,6 @@ const GRAPHICS = [
   ["control-line", "surface", "input and select edges"],
 ];
 
-// The Home hero lays translucent field tints over --surface; text there is
-// checked against the strongest tint, composited.
-const HERO_TEXT = ["text", "muted", "accent"];
-const HERO_FIELDS = ["field-a", "field-b"];
-
 // The overlay is always dark (.theme-dark): checked in dark only. The pill
 // itself is the brand component, checked by the brand's own contrast test.
 const OVERLAY_PAIRS = [
@@ -103,13 +98,6 @@ function rgba(color) {
   throw new Error(`expected #rrggbb or rgb(), got ${color}`);
 }
 
-function over(top, under) {
-  const [r, g, b, a] = rgba(top);
-  const [r2, g2, b2] = rgba(under);
-  const mix = (x, y) => Math.round(x * a + y * (1 - a));
-  return [mix(r, r2), mix(g, g2), mix(b, b2), 1];
-}
-
 function luminance([r, g, b]) {
   const lin = (v) => {
     const c = v / 255;
@@ -140,14 +128,6 @@ function check(theme, pairs, min) {
 for (const theme of ["dark", "light"]) {
   check(theme, PAIRS, AA_TEXT);
   check(theme, GRAPHICS, AA_NON_TEXT);
-  const vars = themes[theme];
-  for (const field of HERO_FIELDS) {
-    const bg = over(resolve(vars, field), resolve(vars, "surface"));
-    for (const fg of HERO_TEXT) {
-      const ratio = contrast(rgba(resolve(vars, fg)), bg);
-      report(ratio >= AA_TEXT, theme, `--${fg} on --${field} over --surface`, ratio, "Home hero");
-    }
-  }
 }
 check("dark", OVERLAY_PAIRS, AA_TEXT);
 

@@ -1,46 +1,56 @@
-/* App layer on top of the vendored brand tokens (src/brand/tokens.css, see
-   src/brand/README.md). Every colour, font, radius and shadow comes from the
-   brand file; never redefine those here. This file only adds a few
-   decorative names the app needs, built from the brand palette, and none of
-   them is ever a text colour.
-
-   Text/background pairs are checked for WCAG AA by tests/contrast.mjs, in
-   both themes. */
-
+/* App-specific neutral surfaces. The shared brand assets remain unchanged.
+   tests/contrast.mjs verifies these overrides in both themes. */
 @import "../brand/tokens.css";
 
 :root,
 .theme-dark,
 [data-theme="dark"] {
-  /* The breath tick from the logo: bead + sound arc. The bead alone is the
-     one warm dot that marks "you are here". */
-  --bead: var(--butter);
-  --arc: var(--sprout);
-  /* Atmospheric field behind the Home hero (fern top-left, terracotta
-     bottom-right), faint enough that text keeps its --surface contrast. */
-  --field-a: rgb(63 107 75 / 0.32);
-  --field-b: rgb(192 104 63 / 0.18);
-  --scrim: rgb(18 16 14 / 0.6);
+  --bg: #171B1A;
+  --surface: #232927;
+  --raised: #303735;
+  --text: #F1F5F3;
+  --muted: #ACB8B4;
+  --accent: #A3CABF;
+  --accent-ink: #142620;
+  --focus: var(--accent);
+  --line: #363E3B;
+  --control-line: #788781;
+  --bead: var(--accent);
+  --arc: var(--accent);
+  --scrim: rgb(17 23 21 / 0.6);
 }
 
 .theme-light,
 [data-theme="light"] {
-  --bead: var(--terracotta);
-  --arc: var(--fern);
-  --field-a: rgb(63 107 75 / 0.1);
-  --field-b: rgb(192 104 63 / 0.08);
-  --scrim: rgb(31 26 23 / 0.4);
+  --bg: #FAFBFA;
+  --surface: #EFF2F1;
+  --raised: #E5EAE8;
+  --text: #202724;
+  --muted: #55635F;
+  --accent: #305F55;
+  --accent-ink: #FFFFFF;
+  --focus: var(--accent);
+  --line: #D9DFDD;
+  --control-line: #778580;
+  --bead: var(--accent);
+  --arc: var(--accent);
+  --scrim: rgb(17 23 21 / 0.4);
 }
 
-/* The main window sets data-theme="auto" and follows the OS, like the brand
-   file. Same values as the light block above; tests/contrast.mjs fails if
-   they drift. */
 @media (prefers-color-scheme: light) {
   [data-theme="auto"] {
-    --bead: var(--terracotta);
-    --arc: var(--fern);
-    --field-a: rgb(63 107 75 / 0.1);
-    --field-b: rgb(192 104 63 / 0.08);
-    --scrim: rgb(31 26 23 / 0.4);
+    --bg: #FAFBFA;
+    --surface: #EFF2F1;
+    --raised: #E5EAE8;
+    --text: #202724;
+    --muted: #55635F;
+    --accent: #305F55;
+    --accent-ink: #FFFFFF;
+    --focus: var(--accent);
+    --line: #D9DFDD;
+    --control-line: #778580;
+    --bead: var(--accent);
+    --arc: var(--accent);
+    --scrim: rgb(17 23 21 / 0.4);
   }
 }

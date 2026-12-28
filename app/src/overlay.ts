@@ -3,7 +3,7 @@
 // dictating); recording shows the live waveform and timer from "audio-level"
 // events, with ✕ cancel and ✓ finish-and-transcribe beside it; processing is
 // "Polishing" ("Warming up…" while the speech model loads); a finished
-// dictation flashes "Sent clean"; a failure flashes "Didn't catch that".
+// dictation shows the delivery mode; a failure flashes "Didn't catch that".
 // Transforms and learned corrections reuse the pill for a caption with a 5 s
 // countdown.
 
@@ -15,7 +15,7 @@ import { mountPill, type PillFlowState } from "./brand/components";
 import { watchSpeechEngine } from "./engine";
 import { micLevel } from "./level";
 import { getStatus } from "./status";
-import { pillHotkey } from "./platform";
+import { pillHotkey, platform } from "./platform";
 
 type AppState = "idle" | "recording" | "processing";
 type Flash = "done" | "error" | "celebrate";
@@ -61,6 +61,7 @@ function currentView(): View {
 // live region, which makes a screen reader say it again, so a render that
 // changes neither (a repeat state event, an engine-status update) skips it.
 let shown = "";
+let deliveryLabel = "Paste requested";
 
 function render() {
   const view = currentView();
@@ -68,6 +69,7 @@ function render() {
   document.body.dataset.app = appState;
   const label =
     view === "error" ? ERROR_TEXT
+    : view === "done" ? deliveryLabel
     : view === "celebrate" ? caption
     : view === "processing" && warming ? WARMING_TEXT
     : undefined;
@@ -138,9 +140,13 @@ void listen<string>("state", (e) => {
       appState = e.payload;
       render();
       break;
+    case "copied":
     case "done":
+      deliveryLabel = e.payload === "copied"
+        ? platform() === "windows" ? "Copied — Ctrl+V" : "Copied — ⌘V"
+        : "Paste requested";
       appState = "idle";
-      showFlash("done", DONE_MS);
+      showFlash("done", e.payload === "copied" ? 4000 : DONE_MS);
       break;
     case "error":
       appState = "idle";
@@ -148,9 +154,6 @@ void listen<string>("state", (e) => {
       break;
   }
 });
-
-// Every successful dictation gets "Sent clean".
-void listen("result", () => showFlash("done", DONE_MS));
 
 control.addEventListener("click", (e) => {
   if (appState !== "idle" || (e.target as HTMLElement).closest("button")) return;
@@ -178,7 +181,7 @@ function celebrate(text: string) {
   fillEl.style.transform = "scaleX(0)";
 }
 
-void listen<string>("transform-result", (e) => celebrate(`"${e.payload}" applied`));
+void listen<string>("transform-result", (e) => celebrate(`"${e.payload}" ready`));
 void listen<string>("correction-learned", (e) => celebrate(`Got it, "${e.payload}" logged`));
 
 // The only live signal that the app is reading the field it pasted into.
