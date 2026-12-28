@@ -171,14 +171,42 @@ fn send_keystroke(keycode: u16, with_command: bool) -> Result<(), InjectError> {
     Ok(())
 }
 
+#[link(name = "AVFoundation", kind = "framework")]
+extern "C" {
+    static AVMediaTypeAudio: *const c_void;
+}
+
+/// Ask asynchronously, before Core Audio tries to initialize the input device.
+/// The status poll and the next explicit recording attempt read the decision.
+/// Never start recording from the callback after the user has released the key.
+pub fn request_mic_access() {
+    use block2::RcBlock;
+    use objc2::runtime::Bool;
+
+    let completion = RcBlock::new(|_: Bool| {});
+    // SAFETY: the class method takes an AVMediaType and a void (^)(BOOL).
+    // AVFoundation copies the completion block before this call returns.
+    unsafe {
+        let class = objc_getClass(c"AVCaptureDevice".as_ptr());
+        if class.is_null() {
+            return;
+        }
+        let sel = sel_registerName(c"requestAccessForMediaType:completionHandler:".as_ptr());
+        let send: unsafe extern "C" fn(*const c_void, *const c_void, *const c_void, *const c_void) =
+            std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+        send(
+            class,
+            sel,
+            AVMediaTypeAudio,
+            RcBlock::as_ptr(&completion).cast(),
+        );
+    }
+}
+
 /// `[AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio]` as
 /// its raw `AVAuthorizationStatus` (0 notDetermined, 1 restricted, 2 denied,
 /// 3 authorized). Reading it never prompts.
 pub fn mic_authorization_status() -> isize {
-    #[link(name = "AVFoundation", kind = "framework")]
-    extern "C" {
-        static AVMediaTypeAudio: *const c_void;
-    }
     unsafe {
         let class = objc_getClass(c"AVCaptureDevice".as_ptr());
         if class.is_null() {

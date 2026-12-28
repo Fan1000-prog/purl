@@ -18,6 +18,19 @@ async function toModelStep(page: Page) {
   await expect(panel(page)).toHaveAttribute("data-step", "model");
 }
 
+test("macOS explains the first microphone request before dictation", async ({ page }) => {
+  await open(page, "&mic=not_required&ax=denied");
+  await primary(page).click();
+  const mic = panel(page).locator(".perm-row").first();
+  await expect(mic.locator(".perm-status")).toHaveText("Not yet asked");
+  await expect(mic).toContainText("Ask macOS for microphone access");
+  await expect(mic.getByRole("button", { name: "Open Settings" })).toBeHidden();
+  await expect(panel(page).locator(".perm-row").last().getByRole("button")).toBeVisible();
+  await mic.getByRole("button", { name: "Request access" }).click();
+  await expect(mic).toHaveAttribute("data-trust", "granted");
+  await expect(mic.getByRole("button")).toBeHidden();
+});
+
 test("happy path: welcome → permissions → download → try it → finish", async ({ page }) => {
   await open(page);
   await expect(panel(page).locator(".onb-title")).toHaveText("Speak softly. Send it clean.");

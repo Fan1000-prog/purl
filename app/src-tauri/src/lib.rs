@@ -682,6 +682,25 @@ fn start_dictation(app: &AppHandle) {
     if recorder_slot.is_some() {
         return;
     }
+    // Core Audio can wait indefinitely for a first-run permission decision.
+    // Keep the UI and global key-up handler available while macOS prompts.
+    match platform::prepare_microphone() {
+        platform::Trust::Granted => {}
+        platform::Trust::NotRequired => {
+            let _ = app.emit(
+                "pipeline-error",
+                "Allow microphone access, then start dictation again.",
+            );
+            return;
+        }
+        platform::Trust::Denied => {
+            report_dictation_error(
+                app,
+                "Allow microphone access for Purl in Settings, then try again.",
+            );
+            return;
+        }
+    }
     let clipboard_only = matches!(
         state.settings.lock().unwrap().inject_mode,
         InjectMode::ClipboardOnly
@@ -1432,6 +1451,11 @@ fn mic_status() -> platform::Trust {
 }
 
 #[tauri::command]
+fn request_mic_access() {
+    platform::prepare_microphone();
+}
+
+#[tauri::command]
 fn get_last_result(state: tauri::State<AppState>) -> Option<TranscriptPayload> {
     state.last_result.lock().unwrap().clone()
 }
@@ -1825,6 +1849,7 @@ pub fn run() {
             resume_hotkey,
             get_status,
             mic_status,
+            request_mic_access,
             get_last_result,
             toggle_recording,
             cancel_dictation,

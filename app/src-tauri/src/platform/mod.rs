@@ -86,6 +86,16 @@ pub trait FocusReader: Send {
     }
 }
 
+/// Check permission without opening an audio device or blocking the event loop.
+pub fn prepare_microphone() -> Trust {
+    let status = mic_status();
+    #[cfg(target_os = "macos")]
+    if status == Trust::NotRequired {
+        mac::request_mic_access();
+    }
+    status
+}
+
 /// Microphone permission, for onboarding and the Home status line.
 #[cfg(target_os = "macos")]
 pub fn mic_status() -> Trust {

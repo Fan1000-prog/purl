@@ -120,23 +120,39 @@ function welcome() {
 
 // ---------- 2. permissions ----------
 
-const TRUST_LABEL: Record<Trust | "unknown", string> = {
+type PermissionState = Trust | "unknown" | "unasked";
+
+const TRUST_LABEL: Record<PermissionState, string> = {
   granted: "Allowed",
   denied: "Not allowed",
   not_required: "Not needed",
-  unknown: "Asked the first time you dictate",
+  unasked: "Not yet asked",
+  unknown: "Unknown",
 };
 
 function permissionRow(name: string, why: string, url: string) {
   const status = h("span", { className: "perm-status" });
+  const description = h("div", { className: "perm-why muted" }, why);
+  const action = button("Open Settings", "ghost", () => {
+    if (row.dataset.trust === "unasked") {
+      void invoke("request_mic_access").catch(() => {
+        description.textContent = "Couldn’t request access. Try starting dictation from Home.";
+      });
+    } else {
+      void openUrl(url);
+    }
+  });
   const row = h(
     "li",
     { className: "perm-row" },
-    h("div", {}, h("div", { className: "perm-name" }, name), h("div", { className: "perm-why muted" }, why)),
+    h("div", {}, h("div", { className: "perm-name" }, name), description),
     status,
-    button("Open Settings", "ghost", () => void openUrl(url)),
+    action,
   );
-  const set = (t: Trust | "unknown") => {
+  const set = (t: PermissionState) => {
+    if (row.dataset.trust === t) return;
+    action.textContent = t === "unasked" ? "Request access" : "Open Settings";
+    description.textContent = t === "unasked" ? "Ask macOS for microphone access to start dictating." : why;
     row.dataset.trust = t;
     status.textContent = TRUST_LABEL[t];
   };
@@ -144,8 +160,6 @@ function permissionRow(name: string, why: string, url: string) {
 }
 
 async function micTrust(): Promise<Trust | "unknown"> {
-  // mic_status lands with the platform layer; until then the OS asks on the
-  // first recording, which is what we say.
   return invoke<Trust>("mic_status").catch(() => "unknown" as const);
 }
 
@@ -170,7 +184,7 @@ function permissions() {
     "Two quick permissions.",
     [
       h("p", { className: "onb-lede" }, os === "macos"
-        ? "macOS asks before any app can hear you or type for you. Turn Purl on in each, then come back here."
+        ? "Purl needs microphone access to hear you and Accessibility access to paste at your cursor."
         : "Windows asks before any app can use your microphone. Turn it on, then come back here."),
       h("ul", { className: "perm-list" }, ...rows),
       note,
@@ -180,7 +194,8 @@ function permissions() {
 
   const update = async () => {
     const m = await micTrust();
-    mic.set(m);
+    // The macOS backend uses not_required until the user answers the prompt.
+    mic.set(os === "macos" && m === "not_required" ? "unasked" : m);
     if (ax) ax.set((await getStatus().catch(() => null))?.pasteTrust ?? "denied");
     note.hidden = m !== "denied";
     note.textContent = "Purl can't hear you without the microphone. You can still continue and turn it on later.";

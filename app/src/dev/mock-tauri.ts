@@ -9,7 +9,7 @@
 //
 // URL switches (all optional):
 //   platform=windows        render as Windows (no Accessibility row)
-//   mic=denied|granted      microphone permission (default granted)
+//   mic=denied|granted|not_required      microphone permission (default granted)
 //   ax=denied|granted       Accessibility permission on macOS (default granted)
 //   fail=offline|diskfull|http   first download attempt fails this way
 //   onboarded=1             skip onboarding (onboarding_complete = true)
@@ -205,6 +205,9 @@ function install() {
     },
     engine_status: () => ({ ...engine }),
     mic_status: () => trust.mic,
+    request_mic_access: () => {
+      if (trust.mic === "not_required") trust.mic = "granted";
+    },
     get_status: status,
     get_settings: () => ({ ...settings }),
     save_settings: ({ newSettings }) => Object.assign(settings, newSettings) && null,
