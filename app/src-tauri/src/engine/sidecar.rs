@@ -42,6 +42,17 @@ pub fn llama_args(model: &Path, port: u16) -> Vec<OsString> {
         "4096",
         "-np",
         "1",
+        // Keep a checkpoint inside the shared cleanup instructions. With
+        // the default batch size the whole short prompt fits in one batch,
+        // so Qwen's recurrent state cannot be reused across fresh fences.
+        "--batch-size",
+        "192",
+        "--ubatch-size",
+        "192",
+        "--checkpoint-min-step",
+        "128",
+        "--ctx-checkpoints",
+        "4",
         "--jinja",
         "--reasoning-budget",
         "0",
@@ -447,6 +458,10 @@ mod tests {
         assert_eq!(after("--reasoning-budget"), "0");
         assert_eq!(after("-m"), "/m/q.gguf");
         assert_eq!(after("-np"), "1");
+        assert_eq!(after("--batch-size"), "192");
+        assert_eq!(after("--ubatch-size"), "192");
+        assert_eq!(after("--checkpoint-min-step"), "128");
+        assert_eq!(after("--ctx-checkpoints"), "4");
         assert!(args.contains(&"--offline".to_string()));
         assert!(!args.iter().any(|a| a.contains("0.0.0.0")));
     }
