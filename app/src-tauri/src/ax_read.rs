@@ -400,7 +400,15 @@ mod mac {
             return None;
         }
         let subrole = attr(field.0, "AXSubrole").and_then(|v| to_string(v.0));
-        (subrole.as_deref() != Some("AXSecureTextField")).then_some(Field { element: field })
+        if subrole.as_deref() == Some("AXSecureTextField") {
+            return None;
+        }
+        // NSWorkspace can still report the previous app on a worker thread,
+        // and that app can retain its focused field after losing the keyboard.
+        // Ask the app itself after the potentially blocking field lookups.
+        let frontmost = attr(app.0, "AXFrontmost")?;
+        // SAFETY: both CF values remain live for the comparison.
+        unsafe { CFEqual(frontmost.0, kCFBooleanTrue) }.then_some(Field { element: field })
     }
 
     pub fn read_focus() -> Option<Snapshot> {

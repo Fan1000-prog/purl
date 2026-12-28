@@ -155,10 +155,15 @@ fn send_keystroke(keycode: u16, with_command: bool) -> Result<(), InjectError> {
         .map_err(|_| InjectError::KeyEvent)?;
     let up =
         CGEvent::new_keyboard_event(source, keycode, false).map_err(|_| InjectError::KeyEvent)?;
-    if with_command {
-        down.set_flags(CGEventFlags::CGEventFlagCommand);
-        up.set_flags(CGEventFlags::CGEventFlagCommand);
-    }
+    // CombinedSessionState can inherit Command from the preceding paste.
+    // A plain Left must move one character, not jump to the start of the line.
+    let flags = if with_command {
+        CGEventFlags::CGEventFlagCommand
+    } else {
+        CGEventFlags::empty()
+    };
+    down.set_flags(flags);
+    up.set_flags(flags);
 
     down.post(CGEventTapLocation::HID);
     sleep(Duration::from_millis(30));
