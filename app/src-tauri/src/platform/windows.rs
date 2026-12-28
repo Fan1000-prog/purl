@@ -151,12 +151,14 @@ pub fn focused_field() -> Option<Vec<i32>> {
     std::thread::spawn(move || {
         let _ = tx.send(read_field());
     });
-    rx.recv_timeout(std::time::Duration::from_millis(500)).ok()?
+    rx.recv_timeout(std::time::Duration::from_millis(500))
+        .ok()?
 }
 
 fn read_field() -> Option<Vec<i32>> {
     use windows::Win32::System::Com::{
-        CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
+        CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER,
+        COINIT_MULTITHREADED,
     };
     use windows::Win32::System::Ole::{
         SafeArrayDestroy, SafeArrayGetDim, SafeArrayGetElement, SafeArrayGetElemsize,

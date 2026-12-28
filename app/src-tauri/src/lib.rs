@@ -682,7 +682,15 @@ fn start_dictation(app: &AppHandle) {
     if recorder_slot.is_some() {
         return;
     }
-    let target = platform::foreground_target();
+    let clipboard_only = matches!(
+        state.settings.lock().unwrap().inject_mode,
+        InjectMode::ClipboardOnly
+    );
+    let target = if clipboard_only {
+        None
+    } else {
+        platform::foreground_target()
+    };
     match Recorder::start() {
         Ok(rec) => {
             let level = rec.level_handle();

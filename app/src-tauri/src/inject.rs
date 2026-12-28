@@ -72,6 +72,9 @@ fn matches_target<T: PartialEq>(expected: Option<T>, current: Option<T>) -> bool
 }
 
 pub fn check_target(expected: &Destination) -> Result<(), InjectError> {
+    if expected.is_none() {
+        return Err(InjectError::TargetChanged);
+    }
     let current = crate::platform::foreground_target();
     if matches_target(expected.as_ref(), current.as_ref()) {
         Ok(())
