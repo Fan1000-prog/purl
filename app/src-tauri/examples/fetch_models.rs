@@ -3,7 +3,7 @@
 //! `cargo run --example fetch_models [model-id] [app-data-dir]`
 //! (model id defaults to the speech model, e.g. `qwen3.5-2b` for Smart).
 
-use purl_lib::engine::{download::download_model, models::find, stt::MODEL_ID};
+use purl_lib::engine::{download::with_retries, models::find, stt::MODEL_ID};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
@@ -16,7 +16,7 @@ fn main() {
     });
     let spec = find(&id).unwrap_or_else(|| panic!("no model {id} in the registry"));
     let t0 = std::time::Instant::now();
-    let result = download_model(spec, &app_data, &AtomicBool::new(false), &mut |p| {
+    let result = with_retries(spec, &app_data, &AtomicBool::new(false), &mut |p| {
         eprint!("\r{:>4} / {} MB", p.downloaded >> 20, p.total >> 20);
     });
     eprintln!(
@@ -24,4 +24,7 @@ fn main() {
         t0.elapsed(),
         app_data.display()
     );
+    if result.is_err() {
+        std::process::exit(1);
+    }
 }

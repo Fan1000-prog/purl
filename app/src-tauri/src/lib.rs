@@ -1568,7 +1568,7 @@ fn download_model(app: AppHandle, state: tauri::State<AppState>, id: String) -> 
     };
     let app_data = app_support_dir(&app);
     std::thread::spawn(move || {
-        let result = engine::download::download_model(spec, &app_data, &cancel, &mut |p| {
+        let result = engine::download::with_retries(spec, &app_data, &cancel, &mut |p| {
             let _ = app.emit(
                 "model-progress",
                 ModelProgressEvent {
