@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-latest]
+        os: [macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -53,5 +53,15 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          Copy-Item -Path "$env:ORT_LIB_LOCATION/*.dll" -Destination "target/debug/deps" -Force
+          $artifacts = cargo test --no-run --message-format=json-render-diagnostics
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $dirs = $artifacts | ConvertFrom-Json |
+            Where-Object { $_.profile.test -and $_.executable } |
+            ForEach-Object { Split-Path -Parent $_.executable } |
+            Sort-Object -Unique
+          if (-not $dirs) { throw "Cargo reported no test executables" }
+          foreach ($dir in $dirs) {
+            Write-Host "Staging ONNX Runtime in $dir"
+            Copy-Item -Path "$env:ORT_LIB_LOCATION/*.dll" -Destination $dir -Force
+          }
       - run: cargo test
