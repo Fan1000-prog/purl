@@ -32,11 +32,12 @@ pub enum Kind {
     Llm,
 }
 
-/// Parakeet files all live under one Hugging Face repo.
+/// Keep the revision aligned with the sizes and hashes below. Upstream\n/// replaces the quantized files in place on the default branch.
 macro_rules! parakeet_url {
     ($name:literal) => {
         concat!(
-            "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/main/",
+            "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/",
+            "12905fe4f1766394867ef901b8ef4673a1f4fe2b/",
             $name
         )
     };
