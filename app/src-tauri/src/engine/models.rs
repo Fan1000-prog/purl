@@ -37,7 +37,7 @@ macro_rules! parakeet_url {
     ($name:literal) => {
         concat!(
             "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/",
-            "12905fe4f1766394867ef901b8ef4673a1f4fe2b/",
+            "676e7dfc730a954fba4463b3c03611ab513fa273/",
             $name
         )
     };
@@ -171,7 +171,7 @@ mod tests {
     fn parakeet_urls_point_at_their_own_file() {
         const HF_PK: &str = concat!(
             "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/",
-            "12905fe4f1766394867ef901b8ef4673a1f4fe2b/",
+            "676e7dfc730a954fba4463b3c03611ab513fa273/",
         );
         for f in find("parakeet-v3").unwrap().files {
             assert_eq!(f.url, format!("{HF_PK}{}", f.name));
