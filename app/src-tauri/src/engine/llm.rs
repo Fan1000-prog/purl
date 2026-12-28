@@ -780,14 +780,18 @@ pub(crate) mod tests {
     #[test]
     fn listener_hears_start_and_stop() {
         let h = harness(0, false, "Hello.", false);
-        let calls = Arc::new(AtomicUsize::new(0));
-        let c = calls.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let engine = Arc::downgrade(&h.engine);
         h.engine.set_listener(Box::new(move || {
-            c.fetch_add(1, Ordering::SeqCst);
+            tx.send(engine.upgrade().unwrap().status()).unwrap();
         }));
         h.engine.complete("s", "u", BUDGET).unwrap();
+        // The worker wakes waiting requests before notifying listeners.
+        // Observe Ready before stopping so the callback cannot see Idle instead.
+        assert_eq!(rx.recv_timeout(BUDGET).unwrap(), EngineState::Loading);
+        assert_eq!(rx.recv_timeout(BUDGET).unwrap(), EngineState::Ready);
         h.engine.stop_if_idle(Duration::ZERO);
-        assert!(calls.load(Ordering::SeqCst) >= 3, "loading, ready, idle");
+        assert_eq!(rx.recv_timeout(BUDGET).unwrap(), EngineState::Idle);
     }
 
     /// Something else grabbed the port and says yes to everything: the
