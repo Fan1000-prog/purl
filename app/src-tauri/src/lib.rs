@@ -47,7 +47,7 @@ const MIN_HOLD: std::time::Duration = std::time::Duration::from_millis(300);
 
 #[derive(Default)]
 struct AppState {
-    recorder: Mutex<Option<(Recorder, Option<u64>)>>,
+    recorder: Mutex<Option<(Recorder, platform::Destination)>>,
     settings: Mutex<Settings>,
     /// Cached copy of transforms.json; hotkey routing reads it on every press.
     transforms: Mutex<Vec<transforms::Transform>>,
@@ -390,7 +390,7 @@ trait WatchHost {
 }
 
 struct AppWatchHost {
-    target: Option<u64>,
+    target: platform::Destination,
     app: AppHandle,
     gen: u64,
 }
@@ -430,7 +430,7 @@ impl WatchHost for AppWatchHost {
         log_line(&self.app, line);
     }
     fn target_focused(&self) -> bool {
-        inject::check_target(self.target).is_ok()
+        inject::check_target(&self.target).is_ok()
     }
     fn is_current(&self) -> bool {
         self.app
@@ -554,7 +554,7 @@ fn watch_span(
 /// Bookkeeping, like history and stats: it starts after the paste keystroke
 /// and can find nothing, fail, or time out without affecting dictation.
 /// No log line here may carry text read out of another application.
-fn spawn_correction_watch(app: AppHandle, pasted: String, target: Option<u64>) {
+fn spawn_correction_watch(app: AppHandle, pasted: String, target: platform::Destination) {
     // Supersede any watcher already in flight. Only the watcher holding the
     // newest generation keeps reading and keeps the right to touch
     // `watching-edits`: otherwise an older watcher would go on reading
@@ -729,9 +729,7 @@ fn stop_and_transcribe(app: &AppHandle) {
         );
         return;
     };
-    // A recording begun in Home can acquire a destination at hotkey
-    // release. Never replace an existing destination during processing.
-    let target = target.or_else(platform::foreground_target);
+    // Never adopt a different field on release if capture was unavailable.
     set_state(app, "processing");
 
     let record_ms = state
@@ -846,11 +844,11 @@ fn run_transform(app: &AppHandle, t: transforms::Transform) {
 fn run_transform_pipeline(
     app: &AppHandle,
     t: &transforms::Transform,
-    target: Option<u64>,
+    target: platform::Destination,
 ) -> Result<(), String> {
     let t0 = std::time::Instant::now();
 
-    let (selection, previous) = inject::capture_selection(target)
+    let (selection, previous) = inject::capture_selection(&target)
         .map_err(|e| format!("Couldn't read the selection: {e}"))?;
     let Some(text) = selection else {
         return Err("Select some text first, then press the transform hotkey.".into());
@@ -869,7 +867,7 @@ fn run_transform_pipeline(
     // replaces it in place. If the paste keystroke fails, `inject` leaves the
     // result on the clipboard; keep it there rather than restoring the old
     // clipboard. A clipboard error means the result never got there.
-    if let Err(e) = inject::inject(&out, target) {
+    if let Err(e) = inject::inject(&out, &target) {
         let on_clipboard = e.left_text_on_clipboard();
         log_line(
             app,
@@ -960,7 +958,7 @@ fn run_pipeline(
     app: &AppHandle,
     recorder: Recorder,
     record_ms: u64,
-    target: Option<u64>,
+    target: platform::Destination,
 ) -> Result<Delivery, String> {
     let settings = app.state::<AppState>().settings.lock().unwrap().clone();
     let dictionary = load_dictionary(app);
@@ -1053,7 +1051,7 @@ fn run_pipeline(
 
     let paste_trust = platform::injector().can_inject();
 
-    let target_changed = !inject::matches_target(target, platform::foreground_target());
+    let target_changed = inject::check_target(&target).is_err();
 
     log_line(
         app,
@@ -1078,7 +1076,7 @@ fn run_pipeline(
         } else if !paste_trust.can_paste() {
             "Grant Accessibility permission to auto-paste."
         } else {
-            "The original destination is no longer focused."
+            "Purl could not verify the original text field."
         };
         inject::copy_to_clipboard(&expanded).map_err(|e| format!("Clipboard failed: {e}"))?;
         Delivery::Copied(reason.into())
@@ -1086,9 +1084,9 @@ fn run_pipeline(
         deliver_segments(
             &segments,
             &expanded,
-            &mut |text| inject::inject(text, target),
+            &mut |text| inject::inject(text, &target),
             &mut |key| {
-                inject::check_target(target)?;
+                inject::check_target(&target)?;
                 platform::injector().send_key(key)
             },
             &mut inject::copy_to_clipboard,
@@ -1143,7 +1141,7 @@ fn run_pipeline(
     // found, and the watch is refused — the safe outcome.
     if settings.learn_corrections
         && matches!(delivery, Delivery::Sent)
-        && inject::check_target(target).is_ok()
+        && inject::check_target(&target).is_ok()
     {
         spawn_correction_watch(app.clone(), expanded.clone(), target);
     }

@@ -35,6 +35,8 @@ use crate::platform::FocusReader;
 
 pub struct SystemReader;
 
+pub(crate) use mac::{field_for, Field};
+
 mod mac {
     use super::*;
     use std::collections::HashMap;
@@ -69,6 +71,7 @@ mod mac {
 
     #[link(name = "CoreFoundation", kind = "framework")]
     extern "C" {
+        fn CFEqual(a: CFTypeRef, b: CFTypeRef) -> bool;
         fn CFRelease(cf: CFTypeRef);
         fn CFGetTypeID(cf: CFTypeRef) -> usize;
         fn CFStringGetTypeID() -> usize;
@@ -369,6 +372,35 @@ mod mac {
         let mut pid: i32 = 0;
         unsafe { AXUIElementGetPid(focused.0, &mut pid) };
         Some((focused, pid))
+    }
+
+    /// Retain the actual element, never its contents or a hash of its label.
+    pub(crate) struct Field {
+        element: Owned,
+    }
+
+    // SAFETY: the retained immutable AX reference has one owner. Only
+    // CFEqual and CFRelease touch it after transfer to the pipeline thread.
+    unsafe impl Send for Field {}
+
+    impl PartialEq for Field {
+        fn eq(&self, other: &Self) -> bool {
+            unsafe { CFEqual(self.element.0, other.element.0) }
+        }
+    }
+
+    pub(crate) fn field_for(pid: i32) -> Option<Field> {
+        let app = Owned(unsafe { AXUIElementCreateApplication(pid) });
+        if app.0.is_null() {
+            return None;
+        }
+        let field = attr(app.0, "AXFocusedUIElement")?;
+        let role = to_string(attr(field.0, "AXRole")?.0)?;
+        if !matches!(role.as_str(), "AXTextField" | "AXTextArea" | "AXComboBox") {
+            return None;
+        }
+        let subrole = attr(field.0, "AXSubrole").and_then(|v| to_string(v.0));
+        (subrole.as_deref() != Some("AXSecureTextField")).then_some(Field { element: field })
     }
 
     pub fn read_focus() -> Option<Snapshot> {

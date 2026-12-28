@@ -85,7 +85,7 @@ reading part separately, so setup tells you instead. Turn it off any time in
 **Settings → Learn corrections**. It's also off when output is set to
 **Copy to the clipboard only**.
 
-Windows doesn't have this feature, so Purl never reads other apps' fields
+Windows doesn't have this feature, so Purl never reads field contents for learning
 there.
 
 ### Transforms
@@ -100,10 +100,12 @@ clipboard managers may see or retain this text. After requesting a paste,
 Purl checks for its own text before restoring previous plain text or clearing
 the temporary copy. Images and rich formatting are not preserved.
 
-Purl checks the foreground app on macOS and the foreground window on Windows.
-These checks cannot distinguish every field or browser tab. Keep the cursor
-in the intended field until processing finishes. If the target changes or
-paste permission is missing, Purl copies the dictation for manual paste.
+Purl compares the focused control at recording start and before sending input.
+It uses the app and Accessibility element on macOS, or the window and UI
+Automation runtime ID on Windows. This check does not read the field's text.
+If the control changes, cannot be identified, or was unavailable at the start,
+Purl copies dictation for manual paste. Some editors reuse a control across
+tabs. Keep the cursor in the intended field until processing finishes.
 A paste request does not confirm that the receiving app inserted the text.
 
 ## Text from other apps is treated as data

@@ -2,7 +2,7 @@
 //! chord, then restore the previous clipboard. The keystrokes themselves are
 //! `platform::TextInjector`'s job; this module owns the clipboard choreography.
 
-use crate::platform::TextInjector;
+use crate::platform::{Destination, TextInjector};
 use std::thread::sleep;
 use std::time::Duration;
 
@@ -67,12 +67,13 @@ impl Clipboard for arboard::Clipboard {
     }
 }
 
-pub fn matches_target(expected: Option<u64>, current: Option<u64>) -> bool {
+fn matches_target<T: PartialEq>(expected: Option<T>, current: Option<T>) -> bool {
     expected.is_some() && expected == current
 }
 
-pub fn check_target(expected: Option<u64>) -> Result<(), InjectError> {
-    if matches_target(expected, crate::platform::foreground_target()) {
+pub fn check_target(expected: &Destination) -> Result<(), InjectError> {
+    let current = crate::platform::foreground_target();
+    if matches_target(expected.as_ref(), current.as_ref()) {
         Ok(())
     } else {
         Err(InjectError::TargetChanged)
@@ -84,7 +85,7 @@ pub fn check_target(expected: Option<u64>) -> Result<(), InjectError> {
 /// paste keystroke fails, `text` is left on the clipboard so the user can
 /// paste it by hand. `InjectError::Clipboard` means `text` never reached the
 /// clipboard.
-pub fn inject(text: &str, target: Option<u64>) -> Result<(), InjectError> {
+pub fn inject(text: &str, target: &Destination) -> Result<(), InjectError> {
     let mut cb = arboard::Clipboard::new().map_err(|e| InjectError::Clipboard(e.to_string()))?;
     check_target(target)?;
     inject_with(&mut cb, crate::platform::injector(), text, || {
@@ -139,7 +140,7 @@ const CAPTURE_SENTINEL: &str = "\u{2063}purl-capture\u{2063}";
 /// holds that selection and the caller must restore `previous_clipboard`
 /// after pasting the transformed result.
 pub fn capture_selection(
-    target: Option<u64>,
+    target: &Destination,
 ) -> Result<(Option<String>, Option<String>), InjectError> {
     let mut cb = arboard::Clipboard::new().map_err(|e| InjectError::Clipboard(e.to_string()))?;
     check_target(target)?;
@@ -187,10 +188,12 @@ mod tests {
 
     #[test]
     fn only_the_original_external_target_is_safe() {
-        assert!(matches_target(Some(1), Some(1)));
+        assert!(matches_target(Some((7, 1)), Some((7, 1))));
+        assert!(!matches_target(Some((7, 1)), Some((7, 2))));
+        assert!(!matches_target(Some((7, 1)), Some((8, 1))));
         assert!(!matches_target(Some(1), Some(2)));
         assert!(!matches_target(Some(1), None));
-        assert!(!matches_target(None, None));
+        assert!(!matches_target::<u64>(None, None));
         assert!(!matches_target(None, Some(1)));
     }
 

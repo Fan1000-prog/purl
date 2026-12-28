@@ -144,6 +144,71 @@ pub fn make_tool_window(hwnd: HWND) {
     unsafe { SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex) };
 }
 
+/// UI Automation runs outside the window thread in its own COM apartment.
+/// Only the opaque runtime ID leaves this thread, never the field value.
+pub fn focused_field() -> Option<Vec<i32>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(read_field());
+    });
+    rx.recv_timeout(std::time::Duration::from_millis(500)).ok()?
+}
+
+fn read_field() -> Option<Vec<i32>> {
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
+    };
+    use windows::Win32::System::Ole::{
+        SafeArrayDestroy, SafeArrayGetDim, SafeArrayGetElement, SafeArrayGetElemsize,
+        SafeArrayGetLBound, SafeArrayGetUBound,
+    };
+    use windows::Win32::UI::Accessibility::{
+        CUIAutomation, IUIAutomation, UIA_DocumentControlTypeId, UIA_EditControlTypeId,
+    };
+
+    // SAFETY: all COM interfaces are local to this initialized thread.
+    // GetRuntimeId returns a caller-owned array of 32-bit integers.
+    unsafe {
+        CoInitializeEx(None, COINIT_MULTITHREADED).ok().ok()?;
+        let result = (|| {
+            let client: IUIAutomation =
+                CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
+            let field = client.GetFocusedElement().ok()?;
+            let kind = field.CurrentControlType().ok()?;
+            if (kind != UIA_EditControlTypeId && kind != UIA_DocumentControlTypeId)
+                || field.CurrentIsPassword().ok()?.as_bool()
+            {
+                return None;
+            }
+            let id = field.GetRuntimeId().ok()?;
+            if id.is_null() {
+                return None;
+            }
+            let values = (|| {
+                if SafeArrayGetDim(id) != 1 || SafeArrayGetElemsize(id) != 4 {
+                    return None;
+                }
+                let lo = SafeArrayGetLBound(id, 1).ok()?;
+                let hi = SafeArrayGetUBound(id, 1).ok()?;
+                if !(0..256).contains(&hi.checked_sub(lo)?) {
+                    return None;
+                }
+                (lo..=hi)
+                    .map(|i| {
+                        let mut n = 0i32;
+                        SafeArrayGetElement(id, &i, std::ptr::addr_of_mut!(n).cast()).ok()?;
+                        Some(n)
+                    })
+                    .collect()
+            })();
+            let _ = SafeArrayDestroy(id);
+            values
+        })();
+        CoUninitialize();
+        result
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -12,9 +12,25 @@ use crate::voice_commands::Key;
 use std::path::{Path, PathBuf};
 
 #[cfg(target_os = "macos")]
-pub use mac::foreground_target;
+pub type Destination = Option<(u64, crate::ax_read::Field)>;
 #[cfg(windows)]
-pub use windows::foreground_target;
+pub type Destination = Option<(u64, Vec<i32>)>;
+
+/// A window alone cannot distinguish two browser tabs or two editors.
+pub fn foreground_target() -> Destination {
+    #[cfg(target_os = "macos")]
+    {
+        let pid = mac::foreground_target()?;
+        let field = crate::ax_read::field_for(pid as i32)?;
+        (mac::foreground_target() == Some(pid)).then_some((pid, field))
+    }
+    #[cfg(windows)]
+    {
+        let window = windows::foreground_target()?;
+        let field = windows::focused_field()?;
+        (windows::foreground_target() == Some(window)).then_some((window, field))
+    }
+}
 
 /// Unknown targets and Purl's own windows must never receive automatic input.
 fn external_target(pid: u32, target: u64) -> Option<u64> {
