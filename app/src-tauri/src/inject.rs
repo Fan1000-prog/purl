@@ -110,7 +110,13 @@ fn inject_with(
     if cb.get_text().as_deref() != Some(text) {
         return Err(InjectError::ClipboardChanged);
     }
-    if let Err(e) = check() {
+    // Accessibility lookups can block while the other app responds. A copy
+    // made during that wait must cancel both paste and clipboard fallback.
+    let focus = check();
+    if cb.get_text().as_deref() != Some(text) {
+        return Err(InjectError::ClipboardChanged);
+    }
+    if let Err(e) = focus {
         restore_if_unchanged(cb, previous.as_deref(), text);
         return Err(e);
     }
@@ -153,7 +159,11 @@ pub fn capture_selection(
         .map_err(|e| InjectError::Clipboard(e.to_string()))?;
     sleep(Duration::from_millis(80));
 
-    if let Err(e) = check_target(target).and_then(|_| crate::platform::injector().copy()) {
+    let focus = check_target(target);
+    if cb.get_text().ok().as_deref() != Some(CAPTURE_SENTINEL) {
+        return Err(InjectError::ClipboardChanged);
+    }
+    if let Err(e) = focus.and_then(|_| crate::platform::injector().copy()) {
         restore_if_unchanged(&mut cb, previous.as_deref(), CAPTURE_SENTINEL);
         return Err(e);
     }
@@ -258,6 +268,41 @@ mod tests {
     }
 
     #[test]
+    fn copy_during_focus_lookup_cancels_paste_even_if_focus_also_changes() {
+        use std::cell::RefCell;
+
+        struct SharedClipboard<'a>(&'a RefCell<String>);
+
+        impl Clipboard for SharedClipboard<'_> {
+            fn clear_text(&mut self) {
+                panic!("must preserve the concurrent copy");
+            }
+            fn get_text(&mut self) -> Option<String> {
+                Some(self.0.borrow().clone())
+            }
+            fn set_text(&mut self, text: &str) -> Result<(), InjectError> {
+                *self.0.borrow_mut() = text.into();
+                Ok(())
+            }
+        }
+
+        for changed in [false, true] {
+            let value = RefCell::new(String::from("old"));
+            let mut cb = SharedClipboard(&value);
+            let result = inject_with(&mut cb, &FakeInjector { paste_ok: false }, "new", || {
+                *value.borrow_mut() = "user copy".into();
+                if changed {
+                    Err(InjectError::TargetChanged)
+                } else {
+                    Ok(())
+                }
+            });
+            assert!(matches!(result, Err(InjectError::ClipboardChanged)));
+            assert_eq!(value.into_inner(), "user copy");
+        }
+    }
+
+    #[test]
     fn successful_paste_restores_the_old_clipboard() {
         let mut cb = FakeClipboard(Some("old".into()));
         inject_with(&mut cb, &FakeInjector { paste_ok: true }, "new", || Ok(())).unwrap();
@@ -276,8 +321,8 @@ mod tests {
             }
             fn get_text(&mut self) -> Option<String> {
                 self.reads += 1;
-                // Snapshot, pre-paste check, then the restoration check.
-                if self.reads == 3 {
+                // Snapshot, two checks around focus validation, then restore.
+                if self.reads == 4 {
                     self.text = "later copy".into();
                 }
                 Some(self.text.clone())

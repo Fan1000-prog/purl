@@ -2519,6 +2519,19 @@ mod platform_wiring_tests {
     }
 
     #[test]
+    fn clipboard_change_stops_commands_and_preserves_the_new_copy() {
+        let segments = [Segment::Text("hello".into()), Segment::Key(Key::Return)];
+        let result = deliver_segments(
+            &segments,
+            "hello",
+            &mut |_| Err(InjectError::ClipboardChanged),
+            &mut |_| panic!("no key after an interrupted paste"),
+            &mut |_| panic!("no fallback over a newer copy"),
+        );
+        assert_eq!(result, Err(InjectError::ClipboardChanged.to_string()));
+    }
+
+    #[test]
     fn failed_key_puts_the_whole_dictation_on_the_clipboard() {
         let (r, log) = deliver(Some(1));
         assert!(matches!(r, Ok(Delivery::Copied(_))));
