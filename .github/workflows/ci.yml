@@ -71,10 +71,19 @@ jobs:
         if: runner.os == 'macOS' && contains(github.event.pull_request.body, '[x] Run real-model checks')
         timeout-minutes: 12
         run: |
-          cargo run --example fetch_models -- parakeet-v3
+          cargo run --example fetch_models -- parakeet-v3 || {
+            # Compare small support files with the registry without installing them.
+            revision=$(grep -Eo '[a-f0-9]{40}/"' src/engine/models.rs | head -1 | cut -c1-40)
+            for file in nemo128.onnx vocab.txt config.json; do
+              curl --max-filesize 1048576 -fsSL "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/$revision/$file" -o "$RUNNER_TEMP/$file"
+              wc -c "$RUNNER_TEMP/$file"
+              shasum -a 256 "$RUNNER_TEMP/$file"
+            done
+            exit 1
+          }
           cargo test --test parakeet_real -- --ignored --test-threads=1 --nocapture
       - name: Check Smart cleanup and server shutdown
-        if: runner.os == 'macOS' && contains(github.event.pull_request.body, '[x] Run real-model checks')
+        if: "!cancelled() && runner.os == 'macOS' && contains(github.event.pull_request.body, '[x] Run real-model checks')"
         timeout-minutes: 15
         run: |
           npm --prefix .. run fetch-llama
