@@ -83,12 +83,20 @@ pub fn check_target(expected: &Destination) -> Result<(), InjectError> {
     }
 }
 
+/// A new copy after the paste chord must stop any remaining commands.
+/// The chord has already been sent, so a final paste still counts as sent.
+#[derive(Debug, PartialEq, Eq)]
+pub enum PasteOutcome {
+    Sent,
+    ClipboardChangedAfterSend,
+}
+
 /// Inject `text` at the cursor of the frontmost app via clipboard + the OS
 /// paste chord, restoring whatever text was on the clipboard before. If the
 /// paste keystroke fails, `text` is left on the clipboard so the user can
 /// paste it by hand. `InjectError::Clipboard` means `text` never reached the
 /// clipboard.
-pub fn inject(text: &str, target: &Destination) -> Result<(), InjectError> {
+pub fn inject(text: &str, target: &Destination) -> Result<PasteOutcome, InjectError> {
     let mut cb = arboard::Clipboard::new().map_err(|e| InjectError::Clipboard(e.to_string()))?;
     check_target(target)?;
     inject_with(&mut cb, crate::platform::injector(), text, || {
@@ -101,7 +109,7 @@ fn inject_with(
     injector: &dyn TextInjector,
     text: &str,
     check: impl FnOnce() -> Result<(), InjectError>,
-) -> Result<(), InjectError> {
+) -> Result<PasteOutcome, InjectError> {
     let previous = cb.get_text();
     cb.set_text(text)?;
     // Give the pasteboard a beat to settle before the paste keystroke.
@@ -124,17 +132,23 @@ fn inject_with(
 
     // Let the target app read the clipboard before restoring it.
     sleep(Duration::from_millis(750));
-    restore_if_unchanged(cb, previous.as_deref(), text);
-    Ok(())
+    if restore_if_unchanged(cb, previous.as_deref(), text) {
+        Ok(PasteOutcome::Sent)
+    } else {
+        Ok(PasteOutcome::ClipboardChangedAfterSend)
+    }
 }
 
-fn restore_if_unchanged(cb: &mut dyn Clipboard, previous: Option<&str>, ours: &str) {
+fn restore_if_unchanged(cb: &mut dyn Clipboard, previous: Option<&str>, ours: &str) -> bool {
     if cb.get_text().as_deref() == Some(ours) {
         if let Some(prev) = previous {
             let _ = cb.set_text(prev);
         } else {
             cb.clear_text();
         }
+        true
+    } else {
+        false
     }
 }
 
@@ -336,7 +350,9 @@ mod tests {
             text: "old".into(),
             reads: 0,
         };
-        inject_with(&mut cb, &FakeInjector { paste_ok: true }, "new", || Ok(())).unwrap();
+        let outcome =
+            inject_with(&mut cb, &FakeInjector { paste_ok: true }, "new", || Ok(())).unwrap();
+        assert_eq!(outcome, PasteOutcome::ClipboardChangedAfterSend);
         assert_eq!(cb.text, "later copy");
     }
 

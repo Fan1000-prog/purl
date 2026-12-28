@@ -938,7 +938,7 @@ enum Delivery {
 fn deliver_segments(
     segments: &[voice_commands::Segment],
     full: &str,
-    paste: &mut dyn FnMut(&str) -> Result<(), inject::InjectError>,
+    paste: &mut dyn FnMut(&str) -> Result<inject::PasteOutcome, inject::InjectError>,
     key: &mut dyn FnMut(voice_commands::Key) -> Result<(), inject::InjectError>,
     copy: &mut dyn FnMut(&str) -> Result<(), inject::InjectError>,
 ) -> Result<Delivery, String> {
@@ -947,7 +947,13 @@ fn deliver_segments(
             std::thread::sleep(std::time::Duration::from_millis(120));
         }
         let sent = match seg {
-            voice_commands::Segment::Text(t) => paste(t),
+            voice_commands::Segment::Text(t) => match paste(t) {
+                Ok(inject::PasteOutcome::ClipboardChangedAfterSend) if i + 1 < segments.len() => {
+                    Err(inject::InjectError::ClipboardChanged)
+                }
+                Ok(_) => Ok(()),
+                Err(e) => Err(e),
+            },
             voice_commands::Segment::Key(k) => key(*k),
         };
         if let Err(e) = sent {
@@ -2501,7 +2507,7 @@ mod platform_wiring_tests {
         let r = deliver_segments(
             &segments,
             "hello world",
-            &mut |t| step(format!("paste:{t}")),
+            &mut |t| step(format!("paste:{t}")).map(|_| inject::PasteOutcome::Sent),
             &mut |k| step(format!("key:{k:?}")),
             &mut |t| {
                 log.borrow_mut().push(format!("copy:{t}"));
@@ -2529,6 +2535,22 @@ mod platform_wiring_tests {
             &mut |_| panic!("no fallback over a newer copy"),
         );
         assert_eq!(result, Err(InjectError::ClipboardChanged.to_string()));
+    }
+
+    #[test]
+    fn copy_after_paste_only_interrupts_remaining_commands() {
+        let segments = [Segment::Text("hello".into()), Segment::Key(Key::Return)];
+        let run = |count| {
+            deliver_segments(
+                &segments[..count],
+                "hello",
+                &mut |_| Ok(inject::PasteOutcome::ClipboardChangedAfterSend),
+                &mut |_| panic!("no key after a new copy"),
+                &mut |_| panic!("preserve the new copy"),
+            )
+        };
+        assert_eq!(run(2), Err(InjectError::ClipboardChanged.to_string()));
+        assert_eq!(run(1), Ok(Delivery::Sent));
     }
 
     #[test]
