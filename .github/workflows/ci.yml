@@ -65,6 +65,21 @@ jobs:
             Copy-Item -Path "$env:ORT_LIB_LOCATION/*.dll" -Destination $dir -Force
           }
       - run: cargo test
+      # Opt in via the PR description before pushing. Use the app's downloader
+      # so the same registry hashes and model layout apply in tests.
+      - name: Transcribe recorded speech with Parakeet
+        if: runner.os == 'macOS' && contains(github.event.pull_request.body, '[x] Run real-model checks')
+        timeout-minutes: 12
+        run: |
+          cargo run --example fetch_models -- parakeet-v3
+          cargo test --test parakeet_real -- --ignored --test-threads=1 --nocapture
+      - name: Check Smart cleanup and server shutdown
+        if: runner.os == 'macOS' && contains(github.event.pull_request.body, '[x] Run real-model checks')
+        timeout-minutes: 15
+        run: |
+          npm --prefix .. run fetch-llama
+          cargo run --example fetch_models -- qwen3.5-2b
+          cargo test --lib -- --ignored --test-threads=1 --nocapture smart_real sidecar_dies_with_app
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 12
