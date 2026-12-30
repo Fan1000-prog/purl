@@ -57,7 +57,7 @@ pub struct Settings {
     /// Spoken commands ("go down", "press enter") become keystrokes.
     pub command_detection: bool,
     /// Watch the field we pasted into and learn hand-made word corrections.
-    /// On by default: the feature is worthless if nobody finds the switch.
+    /// New installs require an explicit choice before reading field contents.
     pub learn_corrections: bool,
     /// True once the first-run wizard has been finished or skipped.
     pub onboarding_complete: bool,
@@ -84,7 +84,7 @@ impl Default for Settings {
             smart_model: DEFAULT_SMART_MODEL.into(),
             structure_mode: StructureMode::None,
             command_detection: true,
-            learn_corrections: crate::platform::LEARNING_SUPPORTED,
+            learn_corrections: false,
             onboarding_complete: false,
             field_reading_disclosed: false,
             last_seen_version: String::new(),
@@ -327,9 +327,8 @@ mod tests {
         std::fs::write(&p, r#"{"learn_corrections":true}"#).unwrap();
         let s = Settings::load(&p);
         assert_eq!(s.learn_corrections, crate::platform::LEARNING_SUPPORTED);
-        assert_eq!(
-            Settings::default().learn_corrections,
-            crate::platform::LEARNING_SUPPORTED
-        );
+        assert!(!Settings::default().learn_corrections);
+        std::fs::write(&p, "{}").unwrap();
+        assert!(!Settings::load(&p).learn_corrections);
     }
 }

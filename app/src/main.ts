@@ -1,9 +1,9 @@
 // Must stay first: installs the dev-only Tauri mock before anything calls it.
 import "./dev/mock-tauri";
-import { displayHotkey as prettyHotkey } from "./platform";
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
 import { getVersion } from "@tauri-apps/api/app";
+import { renderStats } from "./views/insights";
 import { initHome } from "./views/home";
 import { initDictionary } from "./views/dictionary";
 import { initSnippets } from "./views/snippets";
@@ -90,7 +90,8 @@ export function onViewShow(view: string, fn: () => void) {
 export function switchView(view: string) {
   // Leaving a view must not strand an armed hotkey recorder.
   document.dispatchEvent(new Event(HOTKEY_RECORDER_CANCEL));
-  document.getElementById("content")!.dataset.view = view;
+  document.getElementById("content")!.dataset.view = view === "starred" ? "home" : view;
+  window.scrollTo(0, 0);
   document.querySelectorAll<HTMLButtonElement>(".nav-btn").forEach((b) => {
     const active = b.dataset.view === view;
     b.classList.toggle("active", active);
@@ -100,14 +101,41 @@ export function switchView(view: string) {
   refreshers[view]?.();
 }
 
-/// "CmdOrCtrl+Shift+Space" → "⌘⇧Space" (or "Ctrl+Shift+Space" on Windows).
-export { prettyHotkey };
-
 window.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll<HTMLButtonElement>(".nav-btn").forEach((b) => {
     b.addEventListener("click", () => switchView(b.dataset.view ?? "home"));
   });
 
+  const byId = (id: string) => document.getElementById(id)!;
+  onViewShow("insights", () => void renderStats(byId("totals"), null, byId("week")));
+  byId("back-home").onclick = () => switchView("home");
+  byId("input-info").onclick = () => {
+    switchView("settings");
+    byId("view-settings").querySelector<HTMLButtonElement>("[data-section=general]")!.click();
+  };
+  for (const period of ["monthly", "yearly"]) {
+    byId(period).onclick = () => {
+      byId("monthly").setAttribute("aria-pressed", String(period === "monthly"));
+      byId("yearly").setAttribute("aria-pressed", String(period === "yearly"));
+      byId("price").textContent = period === "monthly" ? "$4 a month" : "$36 a year";
+    };
+  }
+  const tabs = document.querySelectorAll<HTMLButtonElement>(".settings-tabs button");
+  tabs.forEach(tab => {
+    tab.onclick = () => {
+      tabs.forEach(t => t.setAttribute("aria-pressed", String(t === tab)));
+      byId("view-settings").dataset.section = tab.dataset.section;
+    };
+  });
+  for (const name of ["dict", "snippet"]) {
+    const button = byId(name + "-open");
+    const form = byId(name + "-form");
+    button.onclick = () => {
+      const open = button.getAttribute("aria-expanded") !== "true";
+      button.setAttribute("aria-expanded", String(open));
+      if (open) form.querySelector("input")?.focus();
+    };
+  }
   initHome();
   initDictionary();
   initSnippets();
@@ -123,13 +151,6 @@ window.addEventListener("DOMContentLoaded", () => {
     })
     .catch(showSettingsUnavailable);
 
-  void listen<TranscriptPayload>("result", () => {
-    refreshers["home"]?.();
-    // `result` only fires on a successful run; failures arrive as
-    // `pipeline-error`. Not conditioned on `used_llm`: falling back to Fast
-    // cleanup still delivered the user's words.
-    celebrate("Your words are ready.");
-  });
   void listen<string>("transform-result", (e) => {
     celebrate(`"${e.payload}" applied. Your text is ready.`);
   });

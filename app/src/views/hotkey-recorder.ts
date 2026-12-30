@@ -1,5 +1,6 @@
+import { renderShortcut } from "../components/shortcut";
 import { invoke } from "@tauri-apps/api/core";
-import { getSettings, setCurrentHotkey, prettyHotkey } from "../main";
+import { getSettings, setCurrentHotkey } from "../main";
 import { celebrate } from "../celebrate";
 import { platform } from "../platform";
 
@@ -94,10 +95,8 @@ export function createHotkeyRecorder(opts?: HotkeyRecorderOpts): HTMLElement {
   const root = document.createElement("div");
   root.className = "hotkey-recorder";
 
-  const chipText = (hk: string | null) => (hk ? prettyHotkey(hk) : "Not set");
-
-  const chip = document.createElement("kbd");
-  chip.textContent = chipText(getCurrent());
+  const chip = document.createElement("span");
+  renderShortcut(chip, getCurrent());
 
   const change = document.createElement("button");
   change.type = "button";
@@ -148,14 +147,14 @@ export function createHotkeyRecorder(opts?: HotkeyRecorderOpts): HTMLElement {
   const save = (accelerator: string | null) => {
     persist(accelerator)
       .then(() => {
-        chip.textContent = chipText(accelerator);
-        hint.textContent = "Saved ✓";
+        renderShortcut(chip, accelerator);
+        hint.textContent = "Saved";
         // suspend_hotkey parks EVERY app combo (dictation + transforms);
         // the persist call only re-registers what it changed, so resume the
         // rest. resume_hotkey is idempotent — double-registration is safe.
         stop(true);
         if (accelerator !== null && opts?.celebrateOnSave !== false) {
-          celebrate(`Hotkey set to ${chipText(accelerator)}.`);
+          celebrate("Dictation shortcut saved.");
         }
         opts?.onSaved?.(accelerator);
       })
@@ -182,7 +181,7 @@ export function createHotkeyRecorder(opts?: HotkeyRecorderOpts): HTMLElement {
       hint.textContent =
         platform() === "windows"
           ? "Add a modifier: Ctrl, Alt or Shift."
-          : "Add a modifier: ⌘, ⌃, ⌥ or ⇧ (with ⇧ or ⌥ for combos macOS reserves, like ⌘Space).";
+          : "Include Command, Control, Option or Shift. For reserved shortcuts, add Shift or Option.";
       return;
     }
     save(acc);

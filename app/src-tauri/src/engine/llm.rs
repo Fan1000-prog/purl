@@ -63,6 +63,7 @@ pub(crate) fn request_body(system: &str, user: &str) -> serde_json::Value {
             { "role": "user", "content": user },
         ],
         "temperature": 0.1,
+        "cache_prompt": true,
         "max_tokens": max_tokens,
         "chat_template_kwargs": { "enable_thinking": false },
     })
@@ -91,6 +92,8 @@ pub(crate) enum ChatError {
 
 /// A running server, as the engine sees it.
 pub(crate) trait Server: Send + Sync {
+    fn prime_cleanup(&self) {}
+
     fn chat(
         &self,
         body: &serde_json::Value,
@@ -113,6 +116,20 @@ struct LlamaServer {
 }
 
 impl Server for LlamaServer {
+    fn prime_cleanup(&self) {
+        use crate::{cleanup, untrusted::Fence, StructureMode};
+
+        // Populate the recurrent cache while the user is still speaking.
+        // Only built-in text goes into this best-effort warm-up.
+        let (Ok(t), Ok(d)) = (Fence::new("transcript"), Fence::new("dictionary")) else {
+            return;
+        };
+        let system = cleanup::build_system_prompt("", StructureMode::None, &t, &d);
+        let mut body = request_body(&system, &cleanup::wrap_transcript("Hello.", &t));
+        body["max_tokens"] = 1.into();
+        let _ = self.chat(&body, Duration::from_secs(10));
+    }
+
     fn chat(
         &self,
         body: &serde_json::Value,
@@ -233,13 +250,17 @@ impl LlamaServerEngine {
     /// Start the server on a background thread if the model is installed
     /// and it isn't already up or starting.
     pub fn warm(&self) {
+        self.start(true);
+    }
+
+    fn start(&self, prime_cleanup: bool) {
         let Some((generation, model)) = self.begin_start() else {
             return;
         };
         let me = self.me.clone();
         std::thread::spawn(move || {
             if let Some(me) = me.upgrade() {
-                me.finish_start(generation, &model);
+                me.finish_start(generation, &model, prime_cleanup);
             }
         });
     }
@@ -334,8 +355,13 @@ impl LlamaServerEngine {
         claimed
     }
 
-    fn finish_start(&self, generation: u64, model: &Path) {
+    fn finish_start(&self, generation: u64, model: &Path, prime_cleanup: bool) {
         let result = (self.launcher)(model);
+        if let Ok(server) = &result {
+            if prime_cleanup && self.slot.lock().unwrap().generation == generation {
+                server.prime_cleanup();
+            }
+        }
         let stale = {
             let mut slot = self.slot.lock().unwrap();
             if slot.generation != generation {
@@ -376,7 +402,8 @@ impl LlamaServerEngine {
                 Phase::Stopped | Phase::Failed(_) => {
                     drop(slot);
                     retried = true;
-                    self.warm();
+                    // A real request is already waiting. Skip speculative work.
+                    self.start(false);
                 }
                 Phase::Starting => {
                     let wait = deadline.saturating_duration_since(Instant::now());
@@ -457,9 +484,14 @@ pub(crate) mod tests {
         reply: &'static str,
         gone: bool,
         dropped: Arc<AtomicBool>,
+        primes: Arc<AtomicUsize>,
     }
 
     impl Server for FakeServer {
+        fn prime_cleanup(&self) {
+            self.primes.fetch_add(1, Ordering::SeqCst);
+        }
+
         fn chat(
             &self,
             body: &serde_json::Value,
@@ -485,6 +517,7 @@ pub(crate) mod tests {
         engine: Arc<LlamaServerEngine>,
         launches: Arc<Mutex<Vec<PathBuf>>>,
         dropped: Arc<AtomicBool>,
+        primes: Arc<AtomicUsize>,
     }
 
     /// An engine whose launcher takes `start_ms` and then yields a server
@@ -492,7 +525,8 @@ pub(crate) mod tests {
     fn harness(start_ms: u64, fail: bool, reply: &'static str, gone: bool) -> Harness {
         let launches = Arc::new(Mutex::new(Vec::new()));
         let dropped = Arc::new(AtomicBool::new(false));
-        let (l, d) = (launches.clone(), dropped.clone());
+        let primes = Arc::new(AtomicUsize::new(0));
+        let (l, d, count) = (launches.clone(), dropped.clone(), primes.clone());
         let engine = LlamaServerEngine::with_backend(
             PathBuf::from("/m/qwen.gguf"),
             Box::new(|p: &Path| !p.starts_with("/missing")),
@@ -506,6 +540,7 @@ pub(crate) mod tests {
                     reply,
                     gone,
                     dropped: d.clone(),
+                    primes: count.clone(),
                 }) as Arc<dyn Server>)
             }),
         );
@@ -513,10 +548,23 @@ pub(crate) mod tests {
             engine,
             launches,
             dropped,
+            primes,
         }
     }
 
     const BUDGET: Duration = Duration::from_secs(5);
+
+    #[test]
+    fn only_a_background_start_primes_the_cache() {
+        let h = harness(0, false, "Hello.", false);
+        h.engine.warm();
+        h.engine.warm();
+        h.engine.complete("s", "u", BUDGET).unwrap();
+        assert_eq!(h.primes.load(Ordering::SeqCst), 1);
+        h.engine.shutdown();
+        h.engine.complete("s", "u", BUDGET).unwrap();
+        assert_eq!(h.primes.load(Ordering::SeqCst), 1);
+    }
 
     #[test]
     fn missing_model_reports_missing() {
@@ -732,14 +780,18 @@ pub(crate) mod tests {
     #[test]
     fn listener_hears_start_and_stop() {
         let h = harness(0, false, "Hello.", false);
-        let calls = Arc::new(AtomicUsize::new(0));
-        let c = calls.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let engine = Arc::downgrade(&h.engine);
         h.engine.set_listener(Box::new(move || {
-            c.fetch_add(1, Ordering::SeqCst);
+            tx.send(engine.upgrade().unwrap().status()).unwrap();
         }));
         h.engine.complete("s", "u", BUDGET).unwrap();
+        // The worker wakes waiting requests before notifying listeners.
+        // Observe Ready before stopping so the callback cannot see Idle instead.
+        assert_eq!(rx.recv_timeout(BUDGET).unwrap(), EngineState::Loading);
+        assert_eq!(rx.recv_timeout(BUDGET).unwrap(), EngineState::Ready);
         h.engine.stop_if_idle(Duration::ZERO);
-        assert!(calls.load(Ordering::SeqCst) >= 3, "loading, ready, idle");
+        assert_eq!(rx.recv_timeout(BUDGET).unwrap(), EngineState::Idle);
     }
 
     /// Something else grabbed the port and says yes to everything: the

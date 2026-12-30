@@ -4,7 +4,7 @@ A release is one version tag. Pushing `vX.Y.Z` (or `vX.Y.Z-rc.N`) runs
 [`.github/workflows/release.yml`](../.github/workflows/release.yml), which:
 
 1. checks the tag matches `version` in `app/src-tauri/tauri.conf.json`,
-2. builds, signs and smoke-tests on `macos-14` (Apple Silicon) and
+2. builds, signs and smoke-tests on `macos-latest` (Apple Silicon) and
    `windows-latest` (x64), with read-only repo access,
 3. in one separate `publish` job (the only one that can write), creates a
    **draft** GitHub Release (a pre-release when the tag has a `-`) and
@@ -50,9 +50,9 @@ them, and only once.
 | `MACOS_CERT_PASSWORD` | the password you give the `.p12` when exporting it |
 | `TAURI_SIGNING_PRIVATE_KEY` | the updater key, `~/.tauri/purl.key` |
 
-`TAURI_SIGNING_PRIVATE_KEY_PASSWORD` is not needed: `purl.key` has no
-password, and the workflow passes an empty one when the secret is unset.
-(GitHub won't store an empty secret anyway.)
+Set `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` as a separate secret if the
+signing key is password protected. Never put a signing key in the repository,
+a screenshot, a clipboard manager or a build log.
 
 ### Why a self-signed certificate
 
@@ -125,11 +125,8 @@ gh secret set TAURI_SIGNING_PRIVATE_KEY --repo Fan1000-prog/purl < ~/.tauri/purl
 The second command asks for the value: paste the `.p12` password and press
 Enter. Nothing is echoed to the screen or written to your shell history.
 
-Or in the browser: **github.com/Fan1000-prog/purl → Settings → Secrets and
-variables → Actions → New repository secret**, once per secret. For
-`MACOS_CERT_P12_BASE64`, paste the output of
-`base64 -i ~/Desktop/purl-signing.p12 | pbcopy` (it's on the clipboard).
-For `TAURI_SIGNING_PRIVATE_KEY`, paste the output of `pbcopy < ~/.tauri/purl.key`.
+If a signing key has a password, enter it through the hidden prompt from
+`gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD --repo Fan1000-prog/purl`.
 
 Check they're there (values are never shown):
 
@@ -168,8 +165,8 @@ Then move `purl-signing.p12` off the Desktop and into your password manager.
      (see [First open](#first-open-macos-and-windows)). Grant the
      microphone and Accessibility, then dictate into Gmail in Chrome and
      check the text pastes. Turn on Smart cleanup once and check it works.
-   - Windows, if you have a PC: run `Purl_x64-setup.exe`, get past
-     SmartScreen, and dictate the same way.
+   - Windows, if you have a PC: verify the release candidate before running
+     `Purl_x64-setup.exe`, then test dictation in a disposable document.
 5. Open the draft under **Releases**, check the assets listed above are all
    there, and edit the notes. Say plainly that Windows has only been
    smoke-tested on CI until someone tries it on real hardware, that there is
@@ -182,19 +179,15 @@ tag from scratch, delete the draft release and the tag first.
 
 ## First open (macOS and Windows)
 
-Purl isn't notarized by Apple or signed for Windows, so both systems block
-the first open. Put these steps in every release's notes.
+The Mac bundle uses a self-signed certificate without Apple notarization.
+The Windows installer is unsigned. Neither OS can verify a trusted publisher
+from these builds. State these limits in the release notes and identify the
+exact source commit and asset checksums. Tauri update verification applies
+to in-app updates and does not authenticate a first installation.
 
-- **macOS 14:** in Applications, right-click Purl → **Open**, then **Open**
-  again.
-- **macOS 15 and later:** right-click → Open no longer works. Open Purl once
-  and close the warning. Then go to **System Settings → Privacy & Security**,
-  scroll down to the message about Purl, click **Open Anyway** and confirm
-  with your password.
-- **Windows:** on the blue "Windows protected your PC" screen, click **More
-  info → Run anyway**.
-
-After the first open, both systems remember the choice.
+If the source or checksum is uncertain, stop. Do not disable Gatekeeper,
+SmartScreen or antivirus protection. Test a locally reviewed build instead.
+When replacing an ad-hoc build, see [Mac paste permissions](GUIDE.md#when-an-editor-will-not-accept-a-paste).
 
 ## What the smoke test proves
 

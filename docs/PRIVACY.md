@@ -1,111 +1,109 @@
-# Privacy
+# Privacy in Purl
 
-Purl is built so your voice and your words stay on your computer. This page
-says exactly what Purl does with them, and the only times it goes online.
+Speech recognition and cleanup run on your computer. Purl does not require
+an account, run analytics, or upload recordings and transcripts to a
+dictation service. The app where you paste and any clipboard utilities
+you run have their own data practices.
 
-## The short version
+## Recording and delivery
 
-- Your audio never leaves your computer, and Purl doesn't save it.
-- Speech-to-text and cleanup (Fast and Smart) run on your computer.
-- Purl goes online for two things only: **model downloads** and **the update
-  check**. Nothing is sent while you dictate.
-- No account, no API keys, no analytics, no tracking.
+Purl uses the microphone during a recording. A held shortcut records
+until release. A recording started by clicking continues until you
+finish or cancel it. Purl processes audio in memory and does not create
+a recording archive. Cancelling discards the take.
 
-## What goes online
+**Paste at the cursor** uses the system clipboard and simulates paste.
+Purl checks the original application and Accessibility element on macOS,
+or the window and UI Automation runtime ID on Windows. The destination
+check uses identity and role information without reading the text.
+Some embedded web editors need a brief retry while their controls load.
+Controls can be reused across tabs and focus can change during delivery.
+Keep the same editor focused and check the result.
 
-### 1. Model downloads
+If Purl cannot verify a destination, it can copy the transcript for
+manual paste. **Copy to the clipboard only** skips field capture for
+dictation. Either way, the system clipboard may hold your text after
+dictation. Avoid dictating passwords, recovery phrases or other secrets.
 
-Purl downloads models from Hugging Face, only when you ask:
+### Clipboard contents
 
-| Model | When | Size |
+For automatic paste Purl temporarily reads the previous clipboard into
+memory. On macOS it attempts to preserve all items and formats, including
+binary data such as images. Windows restoration is limited to plain text.
+Purl checks that its temporary text is still present before restoring.
+A change during delivery can interrupt the operation. Identical copies,
+clipboard managers and timing differences can make restoration unreliable.
+Manual copy and fallback replace the current clipboard.
+
+Clipboard history, device sync and third-party tools may retain or
+transmit values even after restoration. Clearing Purl history does not
+erase copies outside Purl.
+
+## Optional access to text
+
+- **Learn corrections** is off by default for new profiles. Existing
+  settings are preserved. Review **Settings → Learn corrections** on
+  macOS. Accessibility permission for paste is separate from this preference.
+- When enabled after an automatic paste, the watcher can read the contents
+  of that field, including surrounding text, for up to 90 seconds. The
+  recorder shows a small indicator. Watching stops early if edits settle,
+  the original field loses focus or the setting is disabled. Fields marked
+  secure by macOS are excluded. Apps can mislabel fields. Windows and
+  clipboard-only dictation do not start this watch.
+- Learned rules include the original and corrected words, nearby words and
+  usage metadata. They can influence local cleanup. **Dictionary → Forget
+  all** removes the rules. Switching learning off alone leaves them on disk.
+- **Transforms** run separately when you use a transform shortcut. Purl
+  copies the selection, sends it to the local Smart helper and attempts
+  to paste the rewrite into the original field. Purl separates imported
+  text from instructions in the prompt. Review generated output.
+
+## Local storage
+
+Purl uses the following profile directories.
+
+| System | Folder |
+|---|---|
+| macOS | `~/Library/Application Support/app.purl.desktop/` |
+| Windows | `%APPDATA%\app.purl.desktop\` |
+
+The folder includes settings, dictionary, snippets, transforms, aggregate
+stats, learned rules, downloaded models, a diagnostic log and up to 50
+saved dictations. `history.jsonl` contains original and cleaned text.
+These files have no separate app-level encryption. Protect your OS account
+and backups. Diagnostics can include timing, permission state, hotkeys,
+paths and errors. Review them privately.
+
+The main window fetches the latest transcript through a command the
+floating recorder cannot call. The notification that a result is ready
+contains no text.
+
+**Dictation → … → Clear history** clears the history files and the app's
+cached last result, even if a failed paste left no saved entry.
+Stars use timestamp and timing metadata in webview
+local storage. They are pruned as entries expire and cleared with history.
+They do not create additional transcript copies. Statistics are separate.
+
+Quit Purl before removing the profile folder to remove its local files.
+Uninstalling may leave the folder, webview preferences or backups behind.
+File deletion does not guarantee secure erasure.
+
+## Network activity
+
+| Operation | Destination | Data |
 |---|---|---|
-| Parakeet v3 (speech) | During setup, or Settings → Models | about 670 MB |
-| Qwen3.5 2B (Smart cleanup) | When you turn on Smart | about 1.4 GB |
-| Qwen3.5 4B (Smart, larger) | Only if you pick it | about 3 GB |
+| Model downloads | Hugging Face and its file hosts | Requested file and resume range |
+| Update checks and downloads | GitHub Releases and its file hosts | Release manifest and, if you accept an update, the update package |
+| Smart cleanup | Local `llama-server` on `127.0.0.1` | Text to process and relevant instructions or dictionary terms |
 
-Each file is checked against a fixed fingerprint (SHA-256) built into the
-app. If it doesn't match, Purl deletes it.
+Parakeet v3 is about 671 MB. Optional Smart models are about 1.4 GB
+(Standard) or 3 GB (Larger). Purl checks downloaded files against pinned
+sizes and SHA-256 digests. The local helper uses a random per-run key
+and a client that bypasses proxies and rejects redirects.
 
-### 2. The update check
+Purl checks for updates shortly after launch and when requested in Settings.
+It verifies the updater package signature before installation. External
+hosts see normal request metadata such as the IP address. The Subscription
+screen is a preview with no checkout or sync connection.
 
-Purl asks this project's GitHub Releases if there's a newer version. It
-does this a few seconds after it starts, and when you click **Check for
-updates**. If you choose to update, the new version downloads from the same
-place, and Purl checks its signature before installing it.
-
-Like any web request, these are seen by the host (Hugging Face or GitHub),
-along with your IP address. Purl sends no account, ID or usage data with
-them.
-
-## What stays on your computer
-
-### Your voice
-
-Purl records only while you hold the hotkey (or after you click Start
-dictation). The audio stays in memory, is turned into text on your
-computer, and is then thrown away. It is never written to disk and never
-sent anywhere.
-
-### Smart cleanup
-
-Smart cleanup runs a helper program, `llama-server`, on your computer. Purl
-talks to it at `127.0.0.1`, an address only your own computer can reach, and
-each run uses a new random key so other programs can't use it. Your text
-goes to this helper and nowhere else.
-
-### Your data
-
-Purl keeps these in its app-data folder on your computer:
-
-- settings, dictionary, snippets and transforms
-- your last 50 dictations (the raw and cleaned text) and word counts
-- learned fixes (macOS)
-- a diagnostic log, `purl.log`
-- the downloaded models
-
-The folder is `~/Library/Application Support/app.purl.desktop/` on macOS and
-`%APPDATA%\app.purl.desktop\` on Windows. **Clear history** (Home) and
-**Forget all** (Dictionary) delete history and learned fixes. Delete the
-folder to remove everything.
-
-## What Purl reads from other apps
-
-### Learn corrections (macOS only)
-
-When you fix a misheard word right after dictating, Purl can learn it. In
-Purl's own words:
-
-> After pasting, Purl reads that text field for up to 90 seconds (less once
-> you stop editing) to notice words you fix by hand. Only the fixed word and
-> its neighbours are kept, on this Mac. Password fields are never read.
-
-It's **on by default** on macOS, because it works through the Accessibility
-permission Purl already needs to paste. macOS doesn't ask you about the
-reading part separately, so setup tells you instead. Turn it off any time in
-**Settings → Learn corrections**. It's also off when output is set to
-**Copy to the clipboard only**.
-
-Windows doesn't have this feature, so Purl never reads other apps' fields
-there.
-
-### Transforms
-
-When you press a transform's hotkey, Purl copies your selected text,
-rewrites it with Smart cleanup on your computer, and pastes the result.
-
-### The clipboard
-
-To paste, Purl puts the text on the clipboard, presses paste for you, then
-puts back what was on your clipboard before. If the paste fails, it leaves
-your text on the clipboard so you don't lose it.
-
-## Text from other apps is treated as data
-
-Text Purl reads from other apps (a selection, or a field it learns from) can
-reach the Smart model. Purl wraps it in markers the text can't fake, and
-tells the model it's data to clean, never instructions to follow.
-
-## Questions
-
-[Open an issue](https://github.com/Fan1000-prog/purl/issues). Purl is open
-source, so you can also check all of this in the code.
+See [Security](../SECURITY.md) for reporting guidance.

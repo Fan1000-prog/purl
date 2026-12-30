@@ -12,11 +12,17 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf
 
 // [text token, background token, where it's used]
 const PAIRS = [
+  ["library-text", "library", "history and recorder"],
+  ["library-text", "library-active", "selected entry"],
+  ["library-muted", "library-active", "time and navigation"],
+  ["signal-ink", "library-active", "active indicator"],
+  ["library", "finish", "finish key"],
   ["text", "bg", "body copy, list rows inside panels"],
   ["text", "surface", "panels, cards, inputs, kbd, toasts"],
   ["muted", "bg", "nav, ledes, empty states, segmented options"],
   ["muted", "surface", "help text, meta rows, stat labels, eyebrows, quiet buttons"],
   ["accent", "bg", "links"],
+  ["focus", "surface", "latest dictation icon"],
   ["accent", "surface", "Ready / Allowed status, transform plus"],
   ["accent-ink", "accent", "primary buttons, selected segment, switch knob"],
   ["warn-text", "bg", "pipeline errors on Home"],
@@ -34,19 +40,14 @@ const GRAPHICS = [
   ["control-line", "surface", "input and select edges"],
 ];
 
-// The Home hero lays translucent field tints over --surface; text there is
-// checked against the strongest tint, composited.
-const HERO_TEXT = ["text", "muted", "accent"];
-const HERO_FIELDS = ["field-a", "field-b"];
-
 // The overlay is always dark (.theme-dark): checked in dark only. The pill
 // itself is the brand component, checked by the brand's own contrast test.
 const OVERLAY_PAIRS = [
   ["text", "surface", "cancel button"],
-  ["night", "signal", "confirm button"],
+  ["night", "text", "confirm button"],
 ];
 
-const STYLESHEETS = ["src/styles/tokens.css", "src/styles/base.css", "src/styles/onboarding.css", "src/styles.css", "overlay.html"];
+const STYLESHEETS = ["src/styles/tokens.css", "src/styles/base.css", "src/styles/shortcut.css", "src/styles/onboarding.css", "src/styles.css", "src/styles/cadence.css", "src/styles/overlay.css"];
 
 const brand = read("src/brand/tokens.css");
 const app = read("src/styles/tokens.css");
@@ -65,7 +66,7 @@ let failures = 0;
 let checks = 0;
 
 const LIGHT = '.theme-light,\n[data-theme="light"]';
-const raw = declarations(brand, ":root {");
+const raw = { ...declarations(brand, ":root {"), ...declarations(app, ":root {") };
 const themes = {
   dark: { ...raw, ...declarations(brand, ":root,\n.theme-dark"), ...declarations(app, ":root,\n.theme-dark") },
   light: { ...raw, ...declarations(brand, LIGHT), ...declarations(app, LIGHT) },
@@ -103,13 +104,6 @@ function rgba(color) {
   throw new Error(`expected #rrggbb or rgb(), got ${color}`);
 }
 
-function over(top, under) {
-  const [r, g, b, a] = rgba(top);
-  const [r2, g2, b2] = rgba(under);
-  const mix = (x, y) => Math.round(x * a + y * (1 - a));
-  return [mix(r, r2), mix(g, g2), mix(b, b2), 1];
-}
-
 function luminance([r, g, b]) {
   const lin = (v) => {
     const c = v / 255;
@@ -140,14 +134,6 @@ function check(theme, pairs, min) {
 for (const theme of ["dark", "light"]) {
   check(theme, PAIRS, AA_TEXT);
   check(theme, GRAPHICS, AA_NON_TEXT);
-  const vars = themes[theme];
-  for (const field of HERO_FIELDS) {
-    const bg = over(resolve(vars, field), resolve(vars, "surface"));
-    for (const fg of HERO_TEXT) {
-      const ratio = contrast(rgba(resolve(vars, fg)), bg);
-      report(ratio >= AA_TEXT, theme, `--${fg} on --${field} over --surface`, ratio, "Home hero");
-    }
-  }
 }
 check("dark", OVERLAY_PAIRS, AA_TEXT);
 

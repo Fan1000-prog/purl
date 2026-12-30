@@ -2,7 +2,7 @@
 //! server. Nothing here touches the network: the server binds 127.0.0.1 and
 //! serves a 1 MiB in-memory file, honouring `Range`, with scripted failures.
 
-use purl_lib::engine::download::{download_model, DownloadError};
+use purl_lib::engine::download::{download_model, with_retries, DownloadError};
 use purl_lib::engine::models::{self, Kind, ModelFile, ModelSpec};
 use sha2::{Digest, Sha256};
 use std::collections::VecDeque;
@@ -230,6 +230,30 @@ fn http_404_is_reported() {
     let spec = spec(&fx.url, FIXTURE_LEN as u64, &fx.sha());
 
     assert_eq!(run(spec, &dir), Err(DownloadError::Http(404)));
+}
+
+#[test]
+fn interrupted_download_resumes_without_restarting_the_app() {
+    let fx = Fixture::start();
+    fx.then(Reply::CloseAfter(CUT_AT));
+    let dir = app_data();
+    let spec = spec(&fx.url, FIXTURE_LEN as u64, &fx.sha());
+    with_retries(spec, &dir, &AtomicBool::new(false), &mut |_| {}).unwrap();
+    assert_eq!(fx.ranges(), vec![None, Some(format!("bytes={CUT_AT}-"))]);
+    assert_eq!(std::fs::read(file_in(&dir, "f.bin")).unwrap(), *fx.data);
+}
+
+#[test]
+fn retry_budget_is_bounded() {
+    let fx = Fixture::start();
+    for _ in 0..3 {
+        fx.then(Reply::Status(503));
+    }
+    let dir = app_data();
+    let spec = spec(&fx.url, FIXTURE_LEN as u64, &fx.sha());
+    let result = with_retries(spec, &dir, &AtomicBool::new(false), &mut |_| {});
+    assert_eq!(result, Err(DownloadError::Http(503)));
+    assert_eq!(fx.ranges().len(), 3);
 }
 
 #[test]

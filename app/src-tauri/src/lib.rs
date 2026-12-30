@@ -47,7 +47,7 @@ const MIN_HOLD: std::time::Duration = std::time::Duration::from_millis(300);
 
 #[derive(Default)]
 struct AppState {
-    recorder: Mutex<Option<Recorder>>,
+    recorder: Mutex<Option<(Recorder, platform::Destination)>>,
     settings: Mutex<Settings>,
     /// Cached copy of transforms.json; hotkey routing reads it on every press.
     transforms: Mutex<Vec<transforms::Transform>>,
@@ -146,10 +146,27 @@ fn try_begin_session(busy: &Arc<AtomicBool>) -> Option<SessionGuard> {
         .map(|_| SessionGuard(busy.clone()))
 }
 
+struct DataFolder(PathBuf);
+
 fn app_support_dir(app: &AppHandle) -> PathBuf {
-    app.path()
-        .app_data_dir()
-        .unwrap_or_else(|_| PathBuf::from("/tmp"))
+    app.state::<DataFolder>().0.clone()
+}
+
+/// Never redirect history, models or settings to a shared temporary folder.
+fn prepare_data_folder(path: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if !path.symlink_metadata()?.is_dir() {
+            return Err(std::io::Error::other(
+                "Expected a private app data directory",
+            ));
+        }
+        let dir = std::fs::File::open(path)?;
+        dir.set_permissions(std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
 }
 
 fn dictionary_path(app: &AppHandle) -> PathBuf {
@@ -197,28 +214,10 @@ fn set_state(app: &AppHandle, state: &str) {
         };
         let _ = tray.set_title(title);
     }
-    // The pill is a persistent fixture — always visible, never hidden —
-    // and just switches which face it shows: idle mic, recording waveform,
-    // or the processing spinner. The one exception is the brief hide at the
-    // recording→processing hand-off: if the user clicked the pill's ✓, our
-    // app took focus, and hiding returns it to the target app before the
-    // paste keystroke. The spinner then re-shows without taking focus (the
-    // window is non-focusable).
+    // The overlay stays visible and non-focusable throughout the session.
+    // Re-showing it during processing can move focus before the paste.
     if let Some(overlay) = app.get_webview_window("overlay") {
-        if state == "processing" {
-            let _ = overlay.hide();
-            let app = app.clone();
-            std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_millis(200));
-                if let Some(overlay) = app.get_webview_window("overlay") {
-                    position_overlay(&overlay);
-                    let _ = overlay.show();
-                }
-            });
-        } else {
-            position_overlay(&overlay);
-            let _ = overlay.show();
-        }
+        position_overlay(&overlay);
     }
 }
 
@@ -402,9 +401,13 @@ trait WatchHost {
     fn log(&self, line: &str);
     /// False once a newer dictation has superseded this watcher.
     fn is_current(&self) -> bool;
+    fn target_focused(&self) -> bool {
+        true
+    }
 }
 
 struct AppWatchHost {
+    target: platform::Destination,
     app: AppHandle,
     gen: u64,
 }
@@ -437,11 +440,18 @@ impl WatchHost for AppWatchHost {
         // One toast per watch: the first commit. Later refinements of the
         // same edit replace the stored rules silently.
         if stored && retract.is_empty() {
-            let _ = self.app.emit("correction-learned", &learn[0].to);
+            let _ = self.app.emit("correction-learned", ());
         }
     }
     fn log(&self, line: &str) {
         log_line(&self.app, line);
+    }
+    fn target_focused(&self) -> bool {
+        let state = self.app.state::<AppState>();
+        let settings = state.settings.lock().unwrap();
+        let enabled = settings.learn_corrections && settings.inject_mode == InjectMode::Paste;
+        drop(settings);
+        enabled && inject::check_target(&self.target).is_ok()
     }
     fn is_current(&self) -> bool {
         self.app
@@ -472,6 +482,8 @@ fn run_correction_watch(
     pasted: &str,
     host: &dyn WatchHost,
 ) -> &'static str {
+    // Slow Accessibility calls also count against the disclosed window.
+    let deadline = std::time::Instant::now() + WATCH_POLL * WATCH_MAX_POLLS as u32;
     // Let the target app finish applying the paste before reading it.
     host.wait(WATCH_POLL);
     if !host.is_current() {
@@ -479,7 +491,7 @@ fn run_correction_watch(
     }
     host.indicator(true);
 
-    let outcome = watch_span(reader, pasted, host);
+    let outcome = watch_span(reader, pasted, host, deadline);
     if host.is_current() {
         host.indicator(false);
     }
@@ -490,9 +502,16 @@ fn watch_span(
     reader: &dyn platform::FocusReader,
     pasted: &str,
     host: &dyn WatchHost,
+    deadline: std::time::Instant,
 ) -> &'static str {
     // Every exit reason is a fixed string; the single "watch ended" line the
     // caller writes carries it, so nothing here needs its own log call.
+    if !host.target_focused() {
+        return "focus changed";
+    }
+    if !host.is_current() || std::time::Instant::now() >= deadline {
+        return "watch ended";
+    }
     let Some(first) = reader.read() else {
         // The one place worth a log line of its own: this is where the feature
         // has silently died for every Chromium target across two releases, and
@@ -534,6 +553,12 @@ fn watch_span(
         if !host.is_current() {
             return "superseded";
         }
+        if !host.target_focused() {
+            return "focus changed";
+        }
+        if !host.is_current() || std::time::Instant::now() >= deadline {
+            return "watch ended";
+        }
         let Some(now) = reader.read() else {
             return "field became unreadable";
         };
@@ -541,6 +566,9 @@ fn watch_span(
             corrections::Step::Continue => continue,
             corrections::Step::Abandon(why) => return why,
             corrections::Step::Learned(cs) => {
+                if !host.is_current() {
+                    return "superseded";
+                }
                 host.relearn(&committed, &cs);
                 committed = cs;
                 since_commit = 0;
@@ -554,12 +582,19 @@ fn watch_span(
     }
 }
 
+fn stop_correction_watch(app: &AppHandle) {
+    app.state::<AppState>()
+        .correction_watch_gen
+        .fetch_add(1, Ordering::SeqCst);
+    let _ = app.emit("watching-edits", false);
+}
+
 /// Watch the field we just pasted into for a hand-made word correction.
 ///
 /// Bookkeeping, like history and stats: it starts after the paste keystroke
 /// and can find nothing, fail, or time out without affecting dictation.
 /// No log line here may carry text read out of another application.
-fn spawn_correction_watch(app: AppHandle, pasted: String) {
+fn spawn_correction_watch(app: AppHandle, pasted: String, target: platform::Destination) {
     // Supersede any watcher already in flight. Only the watcher holding the
     // newest generation keeps reading and keeps the right to touch
     // `watching-edits`: otherwise an older watcher would go on reading
@@ -572,9 +607,11 @@ fn spawn_correction_watch(app: AppHandle, pasted: String) {
         + 1;
 
     std::thread::spawn(move || {
-        let host = AppWatchHost { app, gen };
-        let reader = platform::focus_reader();
-        let outcome = run_correction_watch(reader.as_ref(), &pasted, &host);
+        let host = AppWatchHost { app, gen, target };
+        let Some(reader) = platform::focus_reader(&host.target) else {
+            return;
+        };
+        let outcome = run_correction_watch(reader, &pasted, &host);
         host.log(&format!("learning: watch ended ({outcome})"));
     });
 }
@@ -687,10 +724,39 @@ fn start_dictation(app: &AppHandle) {
     if recorder_slot.is_some() {
         return;
     }
+    // Core Audio can wait indefinitely for a first-run permission decision.
+    // Keep the UI and global key-up handler available while macOS prompts.
+    match platform::prepare_microphone() {
+        platform::Trust::Granted => {}
+        platform::Trust::NotRequired => {
+            let _ = app.emit(
+                "pipeline-error",
+                "Allow microphone access, then start dictation again.",
+            );
+            return;
+        }
+        platform::Trust::Denied => {
+            report_dictation_error(
+                app,
+                "Allow microphone access for Purl in Settings, then try again.",
+            );
+            return;
+        }
+    }
+    stop_correction_watch(app);
+    let clipboard_only = matches!(
+        state.settings.lock().unwrap().inject_mode,
+        InjectMode::ClipboardOnly
+    );
+    let target = if clipboard_only || !platform::injector().can_inject().can_paste() {
+        None
+    } else {
+        platform::foreground_target()
+    };
     match Recorder::start() {
         Ok(rec) => {
             let level = rec.level_handle();
-            *recorder_slot = Some(rec);
+            *recorder_slot = Some((rec, target));
             drop(recorder_slot);
             *state.recording_started.lock().unwrap() = Some(std::time::Instant::now());
             set_state(app, "recording");
@@ -717,7 +783,7 @@ fn start_dictation(app: &AppHandle) {
 /// Stop recording and run the transcribe→clean→paste pipeline.
 fn stop_and_transcribe(app: &AppHandle) {
     let state = app.state::<AppState>();
-    let recorder = match state.recorder.lock().unwrap().take() {
+    let (recorder, target) = match state.recorder.lock().unwrap().take() {
         Some(r) => r,
         None => return,
     };
@@ -733,8 +799,7 @@ fn stop_and_transcribe(app: &AppHandle) {
         );
         return;
     };
-    // Hides the overlay too — if the user clicked the pill's ✓, focus must
-    // return to their target app before the paste keystroke fires.
+    // Never adopt a different field on release if capture was unavailable.
     set_state(app, "processing");
 
     let record_ms = state
@@ -747,7 +812,7 @@ fn stop_and_transcribe(app: &AppHandle) {
 
     let app = app.clone();
     std::thread::spawn(move || {
-        let result = run_pipeline(&app, recorder, record_ms);
+        let result = run_pipeline(&app, recorder, record_ms, target);
         drop(session);
         set_state(&app, pipeline_end_state(&result));
         if let Err(e) = result {
@@ -766,11 +831,11 @@ fn report_dictation_error(app: &AppHandle, e: &str) {
     notify(app, e);
 }
 
-/// The `state` event that closes a dictation. The overlay flashes "Sent" or
-/// "Didn't catch that" for these and then settles back to idle by itself.
-fn pipeline_end_state(result: &Result<(), String>) -> &'static str {
+/// Signal the delivery method separately from transcription.
+fn pipeline_end_state(result: &Result<Delivery, String>) -> &'static str {
     match result {
-        Ok(()) => "done",
+        Ok(Delivery::Sent) => "done",
+        Ok(Delivery::Copied(_)) => "copied",
         Err(_) => "error",
     }
 }
@@ -783,7 +848,7 @@ fn cancel_dictation_impl(app: &AppHandle) {
         .unwrap()
         .take();
     let state = app.state::<AppState>();
-    if let Some(rec) = state.recorder.lock().unwrap().take() {
+    if let Some((rec, _)) = state.recorder.lock().unwrap().take() {
         rec.cancel();
         log_line(app, "dictation cancelled — audio discarded");
     }
@@ -825,10 +890,11 @@ fn run_transform(app: &AppHandle, t: transforms::Transform) {
         platform::injector().request_trust();
         return;
     }
+    let target = platform::foreground_target();
     set_state(app, "processing");
     let app = app.clone();
     std::thread::spawn(move || {
-        let result = run_transform_pipeline(&app, &t);
+        let result = run_transform_pipeline(&app, &t, target);
         drop(session);
         set_state(&app, "idle");
         match result {
@@ -836,7 +902,7 @@ fn run_transform(app: &AppHandle, t: transforms::Transform) {
                 let _ = app.emit("transform-result", &t.name);
             }
             Err(e) => {
-                log_line(&app, &format!("transform '{}' ERROR: {e}", t.name));
+                log_line(&app, "transform failed");
                 notify(&app, &e);
             }
         }
@@ -845,11 +911,15 @@ fn run_transform(app: &AppHandle, t: transforms::Transform) {
 
 /// Copy selection → LLM rewrite → paste back, restoring the user's original
 /// clipboard on every path. Runs off the main thread.
-fn run_transform_pipeline(app: &AppHandle, t: &transforms::Transform) -> Result<(), String> {
+fn run_transform_pipeline(
+    app: &AppHandle,
+    t: &transforms::Transform,
+    target: platform::Destination,
+) -> Result<(), String> {
     let t0 = std::time::Instant::now();
 
-    let (selection, previous) =
-        inject::capture_selection().map_err(|e| format!("Couldn't read the selection: {e}"))?;
+    let (selection, previous) = inject::capture_selection(&target)
+        .map_err(|e| format!("Couldn't read the selection: {e}"))?;
     let Some(text) = selection else {
         return Err("Select some text first, then press the transform hotkey.".into());
     };
@@ -858,7 +928,7 @@ fn run_transform_pipeline(app: &AppHandle, t: &transforms::Transform) -> Result<
     let out = match attempt {
         Ok(o) => o,
         Err(e) => {
-            inject::restore_clipboard(&previous);
+            inject::restore_clipboard(&previous, &text);
             return Err(format!("{} failed: {e}. Your text is unchanged.", t.name));
         }
     };
@@ -867,28 +937,28 @@ fn run_transform_pipeline(app: &AppHandle, t: &transforms::Transform) -> Result<
     // replaces it in place. If the paste keystroke fails, `inject` leaves the
     // result on the clipboard; keep it there rather than restoring the old
     // clipboard. A clipboard error means the result never got there.
-    if let Err(e) = inject::inject(&out) {
+    if let Err(e) = inject::inject(&out, &target) {
         let on_clipboard = e.left_text_on_clipboard();
         log_line(
             app,
             &format!("transform paste FAILED: {e} (result on clipboard: {on_clipboard})"),
         );
         if !on_clipboard {
-            inject::restore_clipboard(&previous);
+            inject::restore_clipboard(&previous, &text);
+        }
+        if matches!(
+            e,
+            inject::InjectError::TargetChanged | inject::InjectError::ClipboardChanged
+        ) {
+            return Err(e.to_string());
         }
         return Err(transform_paste_error(&t.name, on_clipboard));
     }
-    inject::restore_clipboard(&previous);
+    inject::restore_clipboard(&previous, &text);
 
     log_line(
         app,
-        &format!(
-            "transform '{}' done in {}ms ({} -> {} chars)",
-            t.name,
-            t0.elapsed().as_millis(),
-            text.len(),
-            out.len()
-        ),
+        &format!("transform done in {}ms", t0.elapsed().as_millis()),
     );
     Ok(())
 }
@@ -924,7 +994,7 @@ enum Delivery {
 fn deliver_segments(
     segments: &[voice_commands::Segment],
     full: &str,
-    paste: &mut dyn FnMut(&str) -> Result<(), inject::InjectError>,
+    paste: &mut dyn FnMut(&str) -> Result<inject::PasteOutcome, inject::InjectError>,
     key: &mut dyn FnMut(voice_commands::Key) -> Result<(), inject::InjectError>,
     copy: &mut dyn FnMut(&str) -> Result<(), inject::InjectError>,
 ) -> Result<Delivery, String> {
@@ -933,10 +1003,19 @@ fn deliver_segments(
             std::thread::sleep(std::time::Duration::from_millis(120));
         }
         let sent = match seg {
-            voice_commands::Segment::Text(t) => paste(t),
+            voice_commands::Segment::Text(t) => match paste(t) {
+                Ok(inject::PasteOutcome::ClipboardChangedAfterSend) if i + 1 < segments.len() => {
+                    Err(inject::InjectError::ClipboardChanged)
+                }
+                Ok(_) => Ok(()),
+                Err(e) => Err(e),
+            },
             voice_commands::Segment::Key(k) => key(*k),
         };
         if let Err(e) = sent {
+            if matches!(e, inject::InjectError::ClipboardChanged) {
+                return Err(e.to_string());
+            }
             copy(full).map_err(|e| format!("Clipboard failed: {e}"))?;
             return Ok(Delivery::Copied(e.to_string()));
         }
@@ -945,7 +1024,12 @@ fn deliver_segments(
 }
 
 /// stop recording → transcribe → clean → inject. Runs off the main thread.
-fn run_pipeline(app: &AppHandle, recorder: Recorder, record_ms: u64) -> Result<(), String> {
+fn run_pipeline(
+    app: &AppHandle,
+    recorder: Recorder,
+    record_ms: u64,
+    target: platform::Destination,
+) -> Result<Delivery, String> {
     let settings = app.state::<AppState>().settings.lock().unwrap().clone();
     let dictionary = load_dictionary(app);
     let support = app_support_dir(app);
@@ -1032,94 +1116,65 @@ fn run_pipeline(app: &AppHandle, recorder: Recorder, record_ms: u64) -> Result<(
         transcribe_ms,
         cleanup_ms,
     };
-    *app.state::<AppState>().last_result.lock().unwrap() = Some(payload.clone());
-    let _ = app.emit("result", &payload);
+    *app.state::<AppState>().last_result.lock().unwrap() = Some(payload);
+    // Global listeners can hear targeted events. Only the main window
+    // can fetch the transcript through get_last_result.
+    let _ = app.emit_to("main", "result", ());
 
     let paste_trust = platform::injector().can_inject();
 
-    // Pasting while our own window is frontmost would dump the text into
-    // Purl itself (e.g. dictation stopped via the in-app button).
-    let own_window_focused = app
-        .get_webview_window("main")
-        .map(|w| w.is_focused().unwrap_or(false))
-        .unwrap_or(false);
+    let target_changed = inject::check_target(&target).is_err();
+    let captured = target.is_some();
 
     log_line(
         app,
         &format!(
             "pipeline done: transcribe={transcribe_ms}ms cleanup={cleanup_ms}ms used_llm={} \
-             inject_mode={:?} own_window_focused={own_window_focused} paste_trust={:?}",
+             inject_mode={:?} captured={captured} target_changed={target_changed} paste_trust={:?}",
             cleaned.used_llm, settings.inject_mode, paste_trust
         ),
     );
 
     let has_key_commands = voice_commands::has_keys(&segments);
-    // Set when a synthesized paste or key fails mid-way and the text went to
-    // the clipboard instead.
-    let mut paste_failed = false;
-    match settings.inject_mode {
-        InjectMode::Paste => {
-            if own_window_focused {
-                log_line(app, "inject: own window focused -> clipboard only");
-                inject::copy_to_clipboard(&expanded)
-                    .map_err(|e| format!("Clipboard failed: {e}"))?;
-                notify(
-                    app,
-                    "Copied to clipboard (Purl was focused). Use the hotkey from your target app to paste automatically.",
-                );
-            } else if paste_trust.can_paste() {
-                let mut paste = |t: &str| {
-                    log_line(app, "inject: pasting via Cmd-V");
-                    inject::inject(t)
-                };
-                let mut key = |k: voice_commands::Key| {
-                    log_line(app, &format!("inject: voice command key {k:?}"));
-                    platform::injector().send_key(k)
-                };
-                match deliver_segments(
-                    &segments,
-                    &expanded,
-                    &mut paste,
-                    &mut key,
-                    &mut inject::copy_to_clipboard,
-                )? {
-                    Delivery::Sent => log_line(app, "inject: all segments sent OK"),
-                    Delivery::Copied(e) => {
-                        log_line(app, &format!("inject: FAILED: {e} -> clipboard fallback"));
-                        notify(
-                            app,
-                            &format!(
-                                "Copied to clipboard — paste with {}.",
-                                platform::PASTE_SHORTCUT
-                            ),
-                        );
-                        paste_failed = true;
-                    }
-                }
-            } else {
-                log_line(
-                    app,
-                    "inject: NOT accessibility trusted -> clipboard fallback",
-                );
-                inject::copy_to_clipboard(&expanded)
-                    .map_err(|e| format!("Clipboard failed: {e}"))?;
-                notify(
-                    app,
-                    "Copied to clipboard. Grant Accessibility permission to auto-paste (see the app window).",
-                );
-            }
-        }
-        InjectMode::ClipboardOnly => {
-            log_line(app, "inject: clipboard-only mode");
-            inject::copy_to_clipboard(&expanded).map_err(|e| format!("Clipboard failed: {e}"))?;
+    let delivery = if matches!(settings.inject_mode, InjectMode::ClipboardOnly)
+        || target_changed
+        || !paste_trust.can_paste()
+    {
+        let reason = if matches!(settings.inject_mode, InjectMode::ClipboardOnly) {
             if has_key_commands {
-                notify(
-                    app,
-                    "Transcript copied. Cursor commands were skipped — they need \"Paste at cursor\" output mode.",
-                );
+                "Cursor commands need Paste at cursor mode."
             } else {
-                notify(app, "Transcript copied to clipboard.");
+                "Clipboard-only mode is on."
             }
+        } else if !paste_trust.can_paste() {
+            "Grant Accessibility permission to auto-paste."
+        } else if !captured {
+            "Click in the text field before starting dictation."
+        } else {
+            "Purl could not verify the original text field."
+        };
+        inject::copy_to_clipboard(&expanded).map_err(|e| format!("Clipboard failed: {e}"))?;
+        Delivery::Copied(reason.into())
+    } else {
+        deliver_segments(
+            &segments,
+            &expanded,
+            &mut |text| inject::inject(text, &target),
+            &mut |key| {
+                inject::check_target(&target)?;
+                platform::injector().send_key(key)
+            },
+            &mut inject::copy_to_clipboard,
+        )?
+    };
+    match &delivery {
+        Delivery::Sent => log_line(app, "inject: sent input events"),
+        Delivery::Copied(reason) => {
+            log_line(app, &format!("inject: clipboard only — {reason}"));
+            notify(
+                app,
+                &format!("Copied. Paste with {}. {reason}", platform::PASTE_SHORTCUT),
+            );
         }
     }
 
@@ -1160,12 +1215,10 @@ fn run_pipeline(app: &AppHandle, recorder: Recorder, record_ms: u64) -> Result<(
     // leave the segments in different places, the joined string can't be
     // found, and the watch is refused — the safe outcome.
     if settings.learn_corrections
-        && matches!(settings.inject_mode, InjectMode::Paste)
-        && !own_window_focused
-        && paste_trust.can_paste()
-        && !paste_failed
+        && matches!(delivery, Delivery::Sent)
+        && inject::check_target(&target).is_ok()
     {
-        spawn_correction_watch(app.clone(), expanded.clone());
+        spawn_correction_watch(app.clone(), expanded.clone(), target);
     }
     let stats_path = support.join("stats.json");
     let mut stats = stats::Stats::load(&stats_path);
@@ -1174,7 +1227,7 @@ fn run_pipeline(app: &AppHandle, recorder: Recorder, record_ms: u64) -> Result<(
         log_line(app, &format!("stats save failed: {e}"));
     }
 
-    Ok(())
+    Ok(delivery)
 }
 
 #[tauri::command]
@@ -1195,7 +1248,12 @@ fn save_settings(app: AppHandle, new_settings: Settings) -> Result<(), String> {
     let new_hotkey = new_settings.hotkey.clone();
     let smart_model = new_settings.smart_model.clone();
     let smart_on = new_settings.cleanup_mode == CleanupMode::Smart;
+    let stop_learning =
+        !new_settings.learn_corrections || new_settings.inject_mode == InjectMode::ClipboardOnly;
     *state.settings.lock().unwrap() = new_settings;
+    if stop_learning {
+        stop_correction_watch(&app);
+    }
     // A different Smart model replaces the running server.
     if let Some(path) = engine::llm::model_path(&app_support_dir(&app), &smart_model) {
         if let Some(engine) = state.llm.get() {
@@ -1424,12 +1482,19 @@ fn get_status(app: AppHandle, state: tauri::State<AppState>) -> StatusPayload {
     } else {
         "idle"
     };
-    status_payload_for(
-        stt_status(&app),
-        platform::injector().can_inject(),
-        &settings.hotkey,
-        app_state,
-    )
+    let trust = platform::injector().can_inject();
+    #[cfg(target_os = "macos")]
+    {
+        // Check from the running app. A CLI smoke test can inherit a different
+        // Accessibility grant from the terminal that launched it.
+        static LAST_TRUST: Mutex<Option<platform::Trust>> = Mutex::new(None);
+        let mut last = LAST_TRUST.lock().unwrap();
+        if *last != Some(trust) {
+            *last = Some(trust);
+            log_line(&app, &format!("app: paste permission {trust:?}"));
+        }
+    }
+    status_payload_for(stt_status(&app), trust, &settings.hotkey, app_state)
 }
 
 /// Microphone permission: `granted`, `denied`, or `not_required` (macOS
@@ -1437,6 +1502,11 @@ fn get_status(app: AppHandle, state: tauri::State<AppState>) -> StatusPayload {
 #[tauri::command]
 fn mic_status() -> platform::Trust {
     platform::mic_status()
+}
+
+#[tauri::command]
+fn request_mic_access() {
+    platform::prepare_microphone();
 }
 
 #[tauri::command]
@@ -1482,7 +1552,13 @@ fn get_history(app: AppHandle) -> Vec<history::HistoryEntry> {
 
 #[tauri::command]
 fn clear_history(app: AppHandle) -> Result<(), String> {
-    history::clear(&app_support_dir(&app).join("history.jsonl")).map_err(|e| e.to_string())
+    let state = app.state::<AppState>();
+    let _guard = try_begin_session(&state.processing)
+        .ok_or("Finish processing the current dictation before clearing history.")?;
+    history::clear(&app_support_dir(&app).join("history.jsonl")).map_err(|e| e.to_string())?;
+    stop_correction_watch(&app);
+    *state.last_result.lock().unwrap() = None;
+    Ok(())
 }
 
 #[tauri::command]
@@ -1532,6 +1608,7 @@ fn delete_learned_rule(
 
 #[tauri::command]
 fn clear_learned_rules(app: AppHandle) -> Result<(), String> {
+    stop_correction_watch(&app);
     learned::clear(&learned_path(&app)).map_err(|e| e.to_string())
 }
 
@@ -1582,7 +1659,7 @@ fn download_model(app: AppHandle, state: tauri::State<AppState>, id: String) -> 
     };
     let app_data = app_support_dir(&app);
     std::thread::spawn(move || {
-        let result = engine::download::download_model(spec, &app_data, &cancel, &mut |p| {
+        let result = engine::download::with_retries(spec, &app_data, &cancel, &mut |p| {
             let _ = app.emit(
                 "model-progress",
                 ModelProgressEvent {
@@ -1812,6 +1889,40 @@ fn start_stt(app: &AppHandle) {
     });
 }
 
+// Plugin permissions are scoped separately in capabilities/. Keep the
+// floating recorder out of history, settings and model-management commands.
+fn command_allowed(label: &str, command: &str) -> bool {
+    match label {
+        "main" => command != "set_overlay_hit_rect",
+        "overlay" => matches!(
+            command,
+            "get_status"
+                | "engine_status"
+                | "models_status"
+                | "toggle_recording"
+                | "cancel_dictation"
+                | "set_overlay_hit_rect"
+        ),
+        _ => false,
+    }
+}
+
+fn scoped_commands(
+    dispatch: impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool,
+) -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool {
+    move |invoke| {
+        if command_allowed(
+            invoke.message.webview_ref().label(),
+            invoke.message.command(),
+        ) {
+            dispatch(invoke)
+        } else {
+            invoke.resolver.reject("Command unavailable in this window");
+            true
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -1825,7 +1936,7 @@ pub fn run() {
                 .build(),
         )
         .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(scoped_commands(tauri::generate_handler![
             get_settings,
             save_settings,
             set_hotkey,
@@ -1833,6 +1944,7 @@ pub fn run() {
             resume_hotkey,
             get_status,
             mic_status,
+            request_mic_access,
             get_last_result,
             toggle_recording,
             cancel_dictation,
@@ -1855,8 +1967,11 @@ pub fn run() {
             cancel_download,
             delete_model,
             engine_status
-        ])
+        ]))
         .setup(|app| {
+            let dir = app.path().app_data_dir()?;
+            prepare_data_folder(&dir)?;
+            app.manage(DataFolder(dir));
             // Load persisted settings before anything uses them.
             let settings_path = app_support_dir(app.handle()).join("settings.json");
             let loaded = Settings::load(&settings_path);
@@ -1887,7 +2002,7 @@ pub fn run() {
             let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&toggle_item, &show_item, &quit_item])?;
             TrayIconBuilder::with_id("main")
-                // Bead-only mark: the full icon's sound arc blurs at menu-bar size.
+                // Cadence mark at menu-bar size.
                 .icon(tauri::include_image!("icons/tray.png"))
                 .menu(&menu)
                 .on_menu_event(|app, event| match event.id.as_ref() {
@@ -2031,7 +2146,11 @@ mod pipeline_end_state_tests {
 
     #[test]
     fn success_ends_done_and_any_failure_ends_error() {
-        assert_eq!(pipeline_end_state(&Ok(())), "done");
+        assert_eq!(pipeline_end_state(&Ok(super::Delivery::Sent)), "done");
+        assert_eq!(
+            pipeline_end_state(&Ok(super::Delivery::Copied(String::new()))),
+            "copied"
+        );
         for e in [
             "Didn't catch that — hold the key a little longer.",
             "The speech model isn't downloaded yet.",
@@ -2176,13 +2295,8 @@ mod learning_wiring_tests {
     }
 
     #[test]
-    fn disabling_the_setting_yields_no_rules_to_apply() {
-        let settings = crate::settings::Settings::default();
-        assert_eq!(
-            settings.learn_corrections,
-            crate::platform::LEARNING_SUPPORTED,
-            "learning is on by default wherever it is supported"
-        );
+    fn new_profiles_do_not_watch_text_fields() {
+        assert!(!crate::settings::Settings::default().learn_corrections);
     }
 
     /// Pins the stage order in `run_pipeline`: learned rules run *before*
@@ -2315,6 +2429,14 @@ mod correction_watch_tests {
     }
 
     const NEVER_STALE: usize = usize::MAX;
+
+    #[test]
+    fn a_slow_focus_check_cannot_extend_the_read_window() {
+        let reader = FakeReader::new(vec![Some(snap("example"))]);
+        let host = FakeHost::new(NEVER_STALE);
+        crate::watch_span(&reader, "example", &host, std::time::Instant::now());
+        assert_eq!(reader.reads.get(), 0);
+    }
 
     #[test]
     fn an_unreadable_field_lights_the_dot_and_clears_it() {
@@ -2511,7 +2633,7 @@ mod platform_wiring_tests {
         let r = deliver_segments(
             &segments,
             "hello world",
-            &mut |t| step(format!("paste:{t}")),
+            &mut |t| step(format!("paste:{t}")).map(|_| inject::PasteOutcome::Sent),
             &mut |k| step(format!("key:{k:?}")),
             &mut |t| {
                 log.borrow_mut().push(format!("copy:{t}"));
@@ -2526,6 +2648,35 @@ mod platform_wiring_tests {
         let (r, log) = deliver(None);
         assert_eq!(r, Ok(Delivery::Sent));
         assert_eq!(log, ["paste:hello", "key:Return", "paste:world"]);
+    }
+
+    #[test]
+    fn clipboard_change_stops_commands_and_preserves_the_new_copy() {
+        let segments = [Segment::Text("hello".into()), Segment::Key(Key::Return)];
+        let result = deliver_segments(
+            &segments,
+            "hello",
+            &mut |_| Err(InjectError::ClipboardChanged),
+            &mut |_| panic!("no key after an interrupted paste"),
+            &mut |_| panic!("no fallback over a newer copy"),
+        );
+        assert_eq!(result, Err(InjectError::ClipboardChanged.to_string()));
+    }
+
+    #[test]
+    fn copy_after_paste_only_interrupts_remaining_commands() {
+        let segments = [Segment::Text("hello".into()), Segment::Key(Key::Return)];
+        let run = |count| {
+            deliver_segments(
+                &segments[..count],
+                "hello",
+                &mut |_| Ok(inject::PasteOutcome::ClipboardChangedAfterSend),
+                &mut |_| panic!("no key after a new copy"),
+                &mut |_| panic!("preserve the new copy"),
+            )
+        };
+        assert_eq!(run(2), Err(InjectError::ClipboardChanged.to_string()));
+        assert_eq!(run(1), Ok(Delivery::Sent));
     }
 
     #[test]
@@ -2572,5 +2723,42 @@ mod platform_wiring_tests {
         assert_eq!(s.learning_supported, platform::LEARNING_SUPPORTED);
         let json = serde_json::to_value(&s).unwrap();
         assert_eq!(json["paste_trust"], "denied");
+    }
+}
+
+#[cfg(test)]
+mod privacy_tests {
+    use super::*;
+
+    #[test]
+    fn floating_window_has_only_recording_controls() {
+        for cmd in [
+            "get_history",
+            "get_last_result",
+            "save_settings",
+            "get_learned_rules",
+            "delete_model",
+            "save_transforms",
+        ] {
+            assert!(command_allowed("main", cmd));
+            assert!(!command_allowed("overlay", cmd));
+        }
+        assert!(command_allowed("overlay", "toggle_recording"));
+        assert!(command_allowed("overlay", "set_overlay_hit_rect"));
+        assert!(!command_allowed("main", "set_overlay_hit_rect"));
+        assert!(!command_allowed("unknown", "toggle_recording"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn owner_only_storage_does_not_follow_a_link() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("profile");
+        prepare_data_folder(&path).unwrap();
+        assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o700);
+        let link = temp.path().join("link");
+        symlink(&path, &link).unwrap();
+        assert!(prepare_data_folder(&link).is_err());
     }
 }

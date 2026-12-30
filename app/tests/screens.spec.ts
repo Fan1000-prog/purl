@@ -2,11 +2,13 @@ import { test, expect, type Page } from "@playwright/test";
 
 // The redesigned screens against the dev-only Tauri mock (src/dev/mock-tauri.ts).
 const SCREENS = [
-  { view: "home", title: "Ready when you are." },
+  { view: "home", title: "Dictation" },
   { view: "dictionary", title: "Dictionary" },
   { view: "snippets", title: "Snippets" },
   { view: "transforms", title: "Transforms" },
   { view: "settings", title: "Settings" },
+  { view: "insights", title: "Insights" },
+  { view: "subscription", title: "Subscription" },
 ] as const;
 
 async function open(page: Page, params = "") {
@@ -35,7 +37,7 @@ for (const scheme of ["light", "dark"] as const) {
       await expect(page.locator(`.nav-btn[data-view="${s.view}"]`)).toHaveAttribute("aria-current", "page");
     }
     const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    expect(bg).toBe(scheme === "light" ? "rgb(247, 241, 232)" : "rgb(18, 16, 14)"); // Cream / Night
+    expect(bg).toBe(scheme === "light" ? "rgb(255, 254, 250)" : "rgb(33, 29, 32)");
     expect(errors).toEqual([]);
   });
 }
@@ -73,18 +75,37 @@ test("error states on every list, and no form that could overwrite the file", as
 test("Home: last dictation toggles cleaned and raw, and updates on a new result", async ({ page }) => {
   await open(page, "&data=demo&models=ready");
   await expect(page.locator("#last-text")).toHaveText("Hey Sam, thanks for the notes. I'll send the deck by Friday.");
-  await page.getByRole("radio", { name: "Raw" }).click();
+  await page.locator(".history-entry:visible").first().click();
+  await page.getByRole("button", { name: "Show original" }).click();
   await expect(page.locator("#last-text")).toHaveText("hey sam thanks for the notes ill send the deck by friday");
-  await page.getByRole("radio", { name: "Cleaned" }).click();
+  await page.getByRole("button", { name: "Show cleaned text" }).click();
   await page.evaluate(() => window.__purlMock!.dictate("Testing Purl, one two three."));
-  await expect(page.locator("#home-title")).toHaveText("Sent.");
+  await expect(page.locator("#home-title")).toHaveText("Text ready");
   await expect(page.locator("#home-state")).toHaveAttribute("data-state", "done");
   await expect(page.locator("#last-text")).toHaveText("Testing Purl, one two three.");
 });
 
+test("Home distinguishes a transcript from clipboard fallback and recovers from errors", async ({ page }) => {
+  await open(page, "&models=ready&ax=denied");
+  await expect(page.locator("#home-output")).toHaveText("Let go to copy.");
+  await page.evaluate(() => {
+    window.__purlMock!.emit("state", "processing");
+    window.__purlMock!.emit("result", { raw: "hello", cleaned: "Hello" });
+  });
+  await expect(page.locator("#toggle-btn")).toBeDisabled();
+  await page.evaluate(() => window.__purlMock!.emit("state", "copied"));
+  await expect(page.locator("#note")).toContainText("Paste with ⌘V");
+  await page.evaluate(() => {
+    window.__purlMock!.emit("state", "processing");
+    window.__purlMock!.emit("pipeline-error", "Clipboard unavailable");
+  });
+  await expect(page.locator("#toggle-btn")).toBeEnabled();
+  await expect(page.locator("#note")).toHaveText("Clipboard unavailable");
+});
+
 test("Home banners: Accessibility denied, speech model missing, speech failed", async ({ page }) => {
   await open(page, "&models=ready&ax=denied");
-  await expect(page.locator("#home-banner")).toContainText("Paste needs Accessibility");
+  await expect(page.locator("#home-banner")).toContainText("Accessibility to paste at the cursor");
   await expect(page.locator("#home-banner").getByRole("button", { name: "Open Accessibility settings" })).toBeVisible();
 
   await open(page, "");
@@ -105,6 +126,7 @@ test("Dictionary: add and remove keep the rest of the file, comments included", 
   await open(page, "&data=demo&models=ready");
   await go(page, "dictionary");
   await expect(page.locator("#dict-list li")).toHaveCount(3);
+  await page.locator("#dict-open").click();
   await page.locator("#dict-term").fill("Fani");
   await page.locator("#dict-form button[type=submit]").click();
   await expect(page.locator("#dict-list li")).toHaveCount(4);
@@ -144,6 +166,7 @@ test("Settings: toggles save on change; models can be deleted after a confirm", 
   await go(page, "settings");
   await page.locator("#command-detection").click();
   await expect.poll(async () => (await calls(page, "save_settings")).at(-1)?.newSettings.command_detection).toBe(false);
+  await page.locator(".settings-tabs [data-section=models]").click();
   const del = page.getByRole("button", { name: "Delete Parakeet v3 (speech)" });
   await del.click();
   await expect(del).toHaveText("Delete? Re-download any time.");
@@ -153,10 +176,10 @@ test("Settings: toggles save on change; models can be deleted after a confirm", 
 
 test("macOS: Home and Settings say hold to talk", async ({ page }) => {
   await open(page, "&models=ready&data=demo");
-  await expect(page.locator("#home-hint")).toHaveText("Hold ⌘⇧Space and talk. Let go to paste.");
+  await expect(page.locator("#home-hint")).toHaveText("Hold ⌘⇧Space to talk Let go to paste.");
   await go(page, "settings");
   await expect(page.locator("#view-settings .setting", { hasText: "Hotkey" }).locator(".setting-help")).toHaveText(
-    "Hold it and talk. Let go to paste.",
+    "Hold to talk. Release to finish.",
   );
 });
 
@@ -164,7 +187,7 @@ test("Windows mode: no learning, Ctrl hotkeys", async ({ page }) => {
   await open(page, "&platform=windows&models=ready&data=demo");
   await expect(page.locator("#hotkey-label")).toHaveText("Ctrl+Shift+Space");
   // Hold to talk: a tap is discarded, so the hint must never say "press".
-  await expect(page.locator("#home-hint")).toHaveText("Hold Ctrl+Shift+Space and talk. Let go to paste.");
+  await expect(page.locator("#home-hint")).toHaveText("Hold Ctrl+Shift+Space to talk Let go to paste.");
   await go(page, "settings");
   await expect(page.locator("#learn-corrections")).toBeDisabled();
   await expect(page.locator("#learn-help")).toHaveText("Coming to Windows soon.");
@@ -216,18 +239,14 @@ test("the what's-new card owes the 90-second disclosure on macOS only", async ({
 
 test("radio groups: one Tab stop each, arrow keys move focus and select, wrapping", async ({ page }) => {
   await open(page, "&data=demo&models=ready");
-  const raw = page.getByRole("radio", { name: "Raw" });
-  const cleaned = page.getByRole("radio", { name: "Cleaned" });
-  await expect(cleaned).toHaveAttribute("tabindex", "0");
-  await expect(raw).toHaveAttribute("tabindex", "-1");
-  await cleaned.focus();
-  await page.keyboard.press("ArrowRight");
-  await expect(raw).toBeFocused();
-  await expect(raw).toHaveAttribute("aria-checked", "true");
+  await page.locator(".history-entry:visible").first().click();
+  const original = page.locator("#show-original");
+  await original.focus();
+  await page.keyboard.press("Space");
+  await expect(original).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("#last-text")).toHaveText("hey sam thanks for the notes ill send the deck by friday");
-  await page.keyboard.press("ArrowRight"); // wraps to the first
-  await expect(cleaned).toBeFocused();
-  await expect(cleaned).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("Enter");
+  await expect(original).toHaveAttribute("aria-pressed", "false");
 
   await go(page, "settings");
   const mode = (v: string) => page.locator(`#cleanup-mode button[data-value="${v}"]`);
@@ -252,12 +271,258 @@ test("radio groups: one Tab stop each, arrow keys move focus and select, wrappin
 test("the 90-second disclosure has one source: Settings help and the what's-new card", async ({ page }) => {
   await open(page, "&models=ready&disclosed=0");
   await expect(page.locator("#fn-learning")).toHaveText(
-    "Purl learns from you. Fix a misheard word right after dictating and it spells it your way next time. To notice the fix, Purl reads the text field it pasted into for up to 90 seconds after pasting (less once you stop editing). Password fields are never read, and you can turn this off in Settings.",
+    "Learn corrections is optional. When enabled, Purl reads the pasted field for up to 90 seconds after pasting (less once you stop editing) to notice your edits. Review your choice in Settings → Learn corrections.",
   );
-  await expect(page.locator("#fn-learning strong")).toHaveText("Purl learns from you.");
+  await expect(page.locator("#fn-learning strong")).toHaveText("Learn corrections is optional.");
   await expect(page.locator("#learn-help")).toHaveText(
-    "After pasting, Purl reads that text field for up to 90 seconds (less once you stop editing) to notice words you fix by hand. Only the fixed word and its neighbours are kept, on this Mac. Password fields are never read.",
+    "When enabled, Purl reads the pasted field for up to 90 seconds after pasting (less once you stop editing). Corrections and nearby words stay on this Mac. Purl skips fields marked as passwords.",
   );
   const html = await (await page.request.get("/index.html")).text();
   expect(html).not.toContain("90 seconds");
+});
+
+test("shortcut keys stay consistent when a modifier changes", async ({ page }) => {
+  const errors = await open(page, "&models=ready&data=demo");
+  const shortcut = page.locator("#hotkey-label");
+  await expect(shortcut).toHaveAttribute("aria-label", "Command + Shift + Space");
+  await expect(shortcut.locator("kbd")).toHaveCount(3);
+  await expect(shortcut.locator("svg")).toHaveCount(2);
+  await go(page, "settings");
+  const recorder = page.locator("#hotkey-recorder");
+  await recorder.getByRole("button", { name: "Change" }).click();
+  await page.keyboard.press("Alt+Shift+K");
+  await expect(recorder.locator(".shortcut")).toHaveAttribute("aria-label", "Option + Shift + K");
+  await go(page, "home");
+  await expect(shortcut).toHaveAttribute("aria-label", "Option + Shift + K");
+  await expect(shortcut.locator("kbd").last()).toHaveText("K");
+  expect(errors).toEqual([]);
+});
+
+test("history search filters all entries locally without hiding the latest result", async ({ page }) => {
+  await open(page, "&models=ready&data=demo");
+  const query = page.locator("#history-query");
+  await expect(page.locator(".history-item")).toHaveCount(2);
+  await page.keyboard.press("Meta+f");
+  await expect(query).toBeFocused();
+  await query.fill("deck");
+  await expect(page.locator(".history-item")).toHaveCount(1);
+  await query.fill("absent");
+  await expect(page.locator("#history-empty")).toHaveText("No matching dictations.");
+  await expect(page.locator("#last-text")).toContainText("deck");
+  await query.fill("STANDUP");
+  await expect(page.locator(".history-item")).toHaveCount(1);
+  await page.getByLabel("Dictation options").click();
+  await page.locator("#clear-history-btn").click();
+  await expect(page.locator("#clear-history-btn")).toContainText("2 saved dictations");
+  expect(await calls(page, "clear_history")).toHaveLength(0);
+  await page.locator("#clear-history-btn").click();
+  await expect(page.locator("#last-empty")).toBeVisible();
+  await expect(query).toBeHidden();
+});
+
+test("discarding a take keeps the previous transcript", async ({ page }) => {
+  await open(page, "&models=ready&data=demo");
+  await expect(page.locator("#last-text")).toContainText("deck");
+  await page.locator("#toggle-btn").click();
+  await expect(page.locator("#home-stage")).toBeVisible();
+  await page.locator("#cancel-recording").click();
+  await expect(page.locator("#home-hint")).toBeVisible();
+  await expect(page.locator("#last-text")).toContainText("deck");
+  expect(await calls(page, "cancel_dictation")).toHaveLength(1);
+});
+
+test("snippet starters do not save or replace a draft", async ({ page }) => {
+  await open(page, "&models=ready");
+  await go(page, "snippets");
+  await page.locator("#snippet-open").click();
+  await page.getByRole("button", { name: "Follow-up" }).click();
+  await expect(page.locator("#snippet-expansion")).toHaveValue(/checking in/);
+  await expect(page.locator("#snippet-starters")).toBeHidden();
+  expect(await calls(page, "save_snippets")).toHaveLength(0);
+  await page.locator("#snippet-cancel").click();
+  await expect(page.locator("#snippet-starters")).toBeVisible();
+});
+
+test("transform editors expose editable fields and custom shortcut keys", async ({ page }) => {
+  await open(page, "&models=ready&data=demo");
+  await go(page, "transforms");
+  const card = page.locator(".transform-card").first();
+  await expect(card.locator(".shortcut")).toHaveAttribute("aria-label", "Option + 1");
+  await card.focus();
+  await page.keyboard.press("Enter");
+  await expect(card.getByLabel("Name")).toBeFocused();
+  await expect(card).not.toHaveAttribute("role", "button");
+  await card.getByRole("button", { name: "Cancel" }).click();
+  await page.locator(".transform-create").click();
+  await expect(page.locator(".transform-create input").first()).toBeFocused();
+});
+
+test("Cadence selects a previous entry, copies its exact original, and stars by metadata only", async ({ page }) => {
+  await open(page, "&models=ready&data=demo");
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", { value: {
+      writeText: async (value: string) => { document.body.dataset.copied = value; },
+    }});
+  });
+  const entries = page.locator(".history-entry:visible");
+  await entries.first().focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(entries.last()).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#last-text")).toHaveText("Can we move the standup to 10?");
+  await page.locator("#show-original").click();
+  await page.locator("#copy-text").click();
+  await expect(page.locator("body")).toHaveAttribute("data-copied", "um so can we move the standup to ten");
+  await page.locator("#star-result").click();
+  await page.locator("#saved-only").click();
+  await expect(entries).toHaveCount(1);
+  await expect(entries).toContainText("standup");
+  const stars = await page.evaluate(() => localStorage.getItem("purl.historyStars"));
+  expect(stars).toMatch(/^\["[0-9-]+"\]$/);
+  await page.getByLabel("Dictation options").click();
+  await page.locator("#clear-history-btn").click();
+  await page.locator("#clear-history-btn").click();
+  await expect(page.locator("#last-empty")).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("purl.historyStars"))).toBeNull();
+});
+
+test("Cadence keeps a failed paste available across history selection", async ({ page }) => {
+  await open(page, "&data=demo&models=ready");
+  await expect(page.locator("#last-text")).toContainText("deck");
+  await page.evaluate(() => {
+    window.__purlMock!.emit("result", { raw: "one", cleaned: "<b>One</b>\n\nTwo." });
+    window.__purlMock!.emit("pipeline-error", "Paste failed. Copy manually.");
+  });
+  await page.locator("#back-list").click();
+  await page.locator(".history-item").last().click();
+  await page.locator("#recover").click();
+  expect(await page.locator("#last-text").textContent()).toBe("<b>One</b>\n\nTwo.");
+  await expect(page.locator("#last-text b")).toHaveCount(0);
+  await expect(page.locator("#star-result")).toBeHidden();
+});
+
+test("a failed first paste can be discarded even with no saved history", async ({ page }) => {
+  await open(page, "&models=ready");
+  const reads = (await calls(page, "get_last_result")).length;
+  await page.evaluate(() => {
+    window.__purlMock!.emit("result", { raw: "first", cleaned: "First." });
+    window.__purlMock!.emit("pipeline-error", "Paste failed.");
+  });
+  await expect(page.locator("#last-text")).toHaveText("First.");
+  expect(await calls(page, "get_last_result")).toHaveLength(reads + 1);
+  await page.getByLabel("Dictation options").click();
+  const clear = page.locator("#clear-history-btn");
+  await clear.click();
+  await expect(clear).toHaveText("Discard the unsaved dictation?");
+  await clear.click();
+  await expect(page.locator("#last-empty")).toBeVisible();
+  await expect(page.locator("#last-text")).not.toContainText("First.");
+  await expect(page.locator("#recover")).toBeHidden();
+  expect(await calls(page, "clear_history")).toHaveLength(1);
+});
+
+test("narrow Dictation keeps recording controls accessible after a transcript", async ({ page }) => {
+  await page.setViewportSize({ width: 540, height: 640 });
+  await open(page, "&models=ready");
+  await page.evaluate(() => window.__purlMock!.dictate("A short test."));
+  await expect(page.locator("#last-text")).toHaveText("A short test.");
+  await page.locator("#back-list").click();
+  await page.locator("#close-history").click();
+  await expect(page.locator("#toggle-btn")).toBeVisible();
+  await go(page, "home");
+  await page.locator("#toggle-btn").click();
+  await go(page, "home");
+  await expect(page.locator("#toggle-btn")).toBeVisible();
+  await expect(page.locator("#toggle-btn")).toHaveText("Finish");
+  await page.locator("#browse").click();
+  await page.locator("#history-list .history-entry").first().click();
+  await page.locator("#cancel-recording").click();
+  await expect(page.locator("#home-state")).toHaveAttribute("data-state", "idle");
+});
+
+test("Cadence narrow history closes safely and preserves keyboard access", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 560 });
+  await open(page, "&data=demo&models=ready");
+  const browse = page.locator("#browse");
+  await browse.click();
+  await expect(page.locator("#content")).toHaveAttribute("inert", "");
+  await expect(page.locator("#close-history")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(browse).toBeFocused();
+  await expect(page.locator("#last-day")).toBeVisible();
+  await browse.click();
+  await page.mouse.click(265, 520);
+  await expect(browse).toHaveAttribute("aria-expanded", "false");
+  expect(await calls(page, "toggle_recording")).toHaveLength(0);
+  await page.keyboard.press("Meta+f");
+  await expect(page.locator("#history-query")).toBeFocused();
+  await page.locator(".history-item").last().click();
+  await expect(page.locator("#last-text")).toContainText("standup");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
+test("microphone denial keeps history and a direct recovery action available", async ({ page }) => {
+  await open(page, "&mic=denied&data=demo&models=ready");
+  await expect(page.getByRole("button", {name: "Open microphone settings"})).toBeVisible();
+  await expect(page.locator("#last-text")).toContainText("deck");
+  await expect(page.locator("#copy-text")).toBeEnabled();
+});
+
+test("Cadence quick actions preserve the list, star by metadata and copy cleaned text", async ({page}) => {
+  await open(page, "&models=ready&data=demo");
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", {value: {
+    writeText: async (s: string) => { document.body.dataset.copied = s; },
+  }}) && undefined);
+  await page.locator(".history-item .quick-copy").last().click();
+  await expect(page.locator("body")).toHaveAttribute("data-copied", "Can we move the standup to 10?");
+  await page.locator(".history-item .favorite").last().click();
+  await page.locator("#saved-only").click();
+  await expect(page.locator(".history-item")).toHaveCount(1);
+  await expect(page.locator(".history-item")).toContainText("standup");
+  await page.locator(".favorite").click();
+  await expect(page.locator("#history-empty")).toBeVisible();
+  await go(page, "home");
+  await expect(page.locator(".history-item")).toHaveCount(2);
+});
+
+test("Insights uses local stats and plan preview is reversible", async ({page}) => {
+  await open(page, "&data=demo&models=ready");
+  await go(page, "insights");
+  await expect(page.locator("#week > div")).toHaveCount(7);
+  await expect(page.locator("#totals")).toContainText("19");
+  await go(page, "subscription");
+  await page.locator("#monthly").click();
+  await expect(page.locator("#price")).toHaveText("$4 a month");
+  await page.locator("#yearly").click();
+  await expect(page.locator("#price")).toHaveText("$36 a year");
+  await page.locator("#back-home").click();
+  await expect(page.locator("#toggle-btn")).toBeVisible();
+});
+
+test("paste help follows the running app's access and selected delivery mode", async ({page}) => {
+  await open(page, "&ax=denied&models=ready");
+  await go(page, "settings");
+  await expect(page.locator("#paste-access")).toBeVisible();
+  await page.locator("#inject-mode").selectOption("clipboard_only");
+  await expect(page.locator("#paste-access")).toBeHidden();
+  await page.locator("#inject-mode").selectOption("paste");
+  await expect(page.locator("#paste-access")).toBeVisible();
+  await page.evaluate(() => {
+    window.__purlMock!.setTrust({ax: "granted"});
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect(page.locator("#paste-access")).toBeHidden();
+  await expect(page.locator("#paste-state")).toContainText("focused text field");
+});
+
+test("dictation and search display markup as literal text", async ({ page }) => {
+  await open(page, "&models=ready");
+  const sample = "<strong>sample text</strong>";
+  await page.evaluate(text => window.__purlMock!.dictate(text), sample);
+  await expect(page.locator("#last-text")).toHaveText(sample);
+  await expect(page.locator("#last-text strong, #history-list strong")).toHaveCount(0);
+  await page.locator("#back-list").click();
+  await page.locator("#search-history").click();
+  await page.locator("#history-query").fill("<strong>");
+  await expect(page.locator(".history-entry:visible")).toContainText(sample);
 });

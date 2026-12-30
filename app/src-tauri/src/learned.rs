@@ -145,10 +145,13 @@ pub fn delete(path: &Path, from: &str, to: &str, before: &str) -> std::io::Resul
 
 pub fn clear(path: &Path) -> std::io::Result<()> {
     let _guard = STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    match std::fs::remove_file(path) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-        _ => Ok(()),
+    for file in [path.with_extension("jsonl.tmp"), path.to_path_buf()] {
+        match std::fs::remove_file(file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
     }
+    Ok(())
 }
 
 /// Rewrite `text` with every rule whose word and context both match.

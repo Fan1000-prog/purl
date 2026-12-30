@@ -64,6 +64,32 @@ const CHUNK: usize = 256 * 1024;
 const PROGRESS_EVERY: Duration = Duration::from_millis(250);
 const MB: u64 = 1024 * 1024;
 
+/// Resume interrupted transfers at most twice. Each attempt reuses verified
+/// files and partial downloads. Never retry local errors or a hash mismatch.
+pub fn with_retries(
+    spec: &ModelSpec,
+    app_data: &Path,
+    cancel: &AtomicBool,
+    on_progress: &mut dyn FnMut(Progress),
+) -> Result<(), DownloadError> {
+    for delay in [5, 15] {
+        match download_model(spec, app_data, cancel, on_progress) {
+            Err(DownloadError::Offline | DownloadError::Http(502..=504)) => {}
+            result => return result,
+        }
+        for _ in 0..delay {
+            if cancel.load(Ordering::SeqCst) {
+                return Err(DownloadError::Cancelled);
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        if cancel.load(Ordering::SeqCst) {
+            return Err(DownloadError::Cancelled);
+        }
+    }
+    download_model(spec, app_data, cancel, on_progress)
+}
+
 /// Fetch every file of `spec` into `model_dir(app_data, spec.id)`, skipping
 /// files already verified. Blocking; run it off the main thread.
 ///

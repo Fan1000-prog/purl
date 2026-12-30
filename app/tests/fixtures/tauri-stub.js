@@ -23,7 +23,8 @@
       }
       window.__invoked.push({ cmd, args });
       if (window.__rejects?.[cmd]) return Promise.reject(new Error(`${cmd} failed`));
-      return Promise.resolve(window.__results?.[cmd] ?? null);
+      const fallback = cmd === "engine_status" ? { stt: { state: "ready" }, llm: { state: "idle" } } : null;
+      return Promise.resolve(window.__results?.[cmd] ?? fallback);
     },
   };
   window.__emit = (event, payload) => {

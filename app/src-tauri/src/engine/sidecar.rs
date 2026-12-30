@@ -42,6 +42,17 @@ pub fn llama_args(model: &Path, port: u16) -> Vec<OsString> {
         "4096",
         "-np",
         "1",
+        // Keep a checkpoint inside the shared cleanup instructions. With
+        // the default batch size the whole short prompt fits in one batch,
+        // so Qwen's recurrent state cannot be reused across fresh fences.
+        "--batch-size",
+        "192",
+        "--ubatch-size",
+        "192",
+        "--checkpoint-min-step",
+        "128",
+        "--ctx-checkpoints",
+        "4",
         "--jinja",
         "--reasoning-budget",
         "0",
@@ -321,6 +332,8 @@ fn listener_pids(port: u16) -> io::Result<Vec<u32>> {
 pub fn loopback_client(timeout: Duration) -> io::Result<reqwest::blocking::Client> {
     reqwest::blocking::Client::builder()
         .no_proxy()
+        // A redirect must never replay a cleanup request outside the local helper.
+        .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(2))
         .timeout(timeout)
         .build()
@@ -445,6 +458,10 @@ mod tests {
         assert_eq!(after("--reasoning-budget"), "0");
         assert_eq!(after("-m"), "/m/q.gguf");
         assert_eq!(after("-np"), "1");
+        assert_eq!(after("--batch-size"), "192");
+        assert_eq!(after("--ubatch-size"), "192");
+        assert_eq!(after("--checkpoint-min-step"), "128");
+        assert_eq!(after("--ctx-checkpoints"), "4");
         assert!(args.contains(&"--offline".to_string()));
         assert!(!args.iter().any(|a| a.contains("0.0.0.0")));
     }
@@ -542,6 +559,30 @@ mod tests {
             }
         });
         port
+    }
+
+    #[test]
+    fn loopback_client_does_not_follow_redirects() {
+        use std::io::{Read, Write};
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0; 4096];
+            let _ = stream.read(&mut buf).unwrap();
+            write!(
+                stream,
+                "HTTP/1.1 307 Temporary Redirect\r\nLocation: /other\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            )
+            .unwrap();
+        });
+        let response = loopback_client(Duration::from_secs(5))
+            .unwrap()
+            .post(format!("http://{address}/cleanup"))
+            .send()
+            .unwrap();
+        server.join().unwrap();
+        assert_eq!(response.status(), reqwest::StatusCode::TEMPORARY_REDIRECT);
     }
 
     /// A squatter: says yes to everything, as if it were llama-server.

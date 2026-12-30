@@ -29,7 +29,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14
+          - os: macos-latest
             target: aarch64-apple-darwin
           - os: windows-latest
             target: x86_64-pc-windows-msvc
@@ -39,6 +39,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: Tag matches the app version
         if: env.PUBLISH == 'true'
         run: node scripts/release-assets.mjs check-tag "$GITHUB_REF_NAME"
@@ -102,7 +104,7 @@ jobs:
             echo "::error::The TAURI_SIGNING_PRIVATE_KEY secret is not set (see docs/RELEASING.md)."
             exit 1
           fi
-          npx tauri build "${args[@]}"
+          npx tauri build "${args[@]}" -- --locked
 
       - name: Collect assets
         run: |
@@ -197,6 +199,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: purl-*

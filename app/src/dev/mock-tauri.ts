@@ -9,7 +9,7 @@
 //
 // URL switches (all optional):
 //   platform=windows        render as Windows (no Accessibility row)
-//   mic=denied|granted      microphone permission (default granted)
+//   mic=denied|granted|not_required      microphone permission (default granted)
 //   ax=denied|granted       Accessibility permission on macOS (default granted)
 //   fail=offline|diskfull|http   first download attempt fails this way
 //   onboarded=1             skip onboarding (onboarding_complete = true)
@@ -109,7 +109,14 @@ function install() {
   const calls: MockControls["calls"] = [];
   let nextId = 1;
 
+  let phase = "idle";
+  let lastResult: unknown = null;
   const emit = (event: string, payload: unknown) => {
+    if (event === "result") {
+      lastResult = payload;
+      payload = null;
+    }
+    if (event === "state") phase = payload === "recording" || payload === "processing" ? payload : "idle";
     for (const id of listeners.get(event) ?? []) callbacks.get(id)?.({ event, id, payload });
   };
 
@@ -166,12 +173,12 @@ function install() {
     paste_trust: trust.ax,
     learning_supported: window.__PURL_PLATFORM__ === "macos",
     hotkey: settings.hotkey,
-    state: "idle",
+    state: phase,
   });
 
   const demo = q.get("data") === "demo";
   const now = Math.floor(Date.now() / 1000);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = new Date().toLocaleDateString("sv-SE");
   const history = demo
     ? [
         { ts: now - 7200, raw: "um so can we move the standup to ten", cleaned: "Can we move the standup to 10?", used_llm: false, record_ms: 3000, transcribe_ms: 180, cleanup_ms: 2, words: 7 },
@@ -205,12 +212,16 @@ function install() {
     },
     engine_status: () => ({ ...engine }),
     mic_status: () => trust.mic,
+    request_mic_access: () => {
+      if (trust.mic === "not_required") trust.mic = "granted";
+    },
     get_status: status,
     get_settings: () => ({ ...settings }),
     save_settings: ({ newSettings }) => Object.assign(settings, newSettings) && null,
     get_history: () => history,
     clear_history: () => {
       history.length = 0;
+      lastResult = null;
       return null;
     },
     get_stats: () => ({
@@ -245,7 +256,7 @@ function install() {
       glossary = content;
       return null;
     },
-    get_last_result: () => (history.length ? { ...history[history.length - 1], note: null } : null),
+    get_last_result: () => lastResult ?? (history.length ? { ...history[history.length - 1], note: null } : null),
     set_hotkey: ({ newHotkey }) => {
       settings.hotkey = newHotkey;
       return null;
@@ -277,12 +288,20 @@ function install() {
         const text = "Can we move the standup to 10 tomorrow?";
         history.push({ ts: Math.floor(Date.now() / 1000), raw: "um can we move the standup to ten tomorrow", cleaned: text, used_llm: false, record_ms: 2500, transcribe_ms: 200, cleanup_ms: 1, words: 8 });
         emit("result", { raw: "um can we move the standup to ten tomorrow", cleaned: text, used_llm: false, note: null, transcribe_ms: 200, cleanup_ms: 1 });
-        emit("state", "idle");
+        emit("state", "done");
       }, 1400);
       return null;
     },
     "plugin:app|version": () => q.get("version") ?? "0.9.0",
     "plugin:updater|check": () => null,
+  };
+
+  // The event plugin removes the callback before sending its unlisten command.
+  (window as any).__TAURI_EVENT_PLUGIN_INTERNALS__ = {
+    unregisterListener(event: string, id: number) {
+      listeners.set(event, (listeners.get(event) ?? []).filter((n) => n !== id));
+      callbacks.delete(id);
+    },
   };
 
   (window as any).__TAURI_INTERNALS__ = {
@@ -294,7 +313,7 @@ function install() {
     invoke(cmd: string, args: any) {
       if (cmd === "plugin:event|listen") {
         listeners.set(args.event, [...(listeners.get(args.event) ?? []), args.handler]);
-        return Promise.resolve(nextId++);
+        return Promise.resolve(args.handler);
       }
       if (cmd === "plugin:event|unlisten") return Promise.resolve(null);
       calls.push({ cmd, args });
@@ -317,7 +336,7 @@ function install() {
         const words = text.split(/\s+/).length;
         history.push({ ts: Math.floor(Date.now() / 1000), raw: text, cleaned: text, used_llm: false, record_ms: 2000, transcribe_ms: 200, cleanup_ms: 1, words });
         emit("result", { raw: text, cleaned: text, used_llm: false, note: null, transcribe_ms: 200, cleanup_ms: 1 });
-        emit("state", "idle");
+        emit("state", "done");
       }, 300);
     },
   };

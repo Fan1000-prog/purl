@@ -32,11 +32,12 @@ pub enum Kind {
     Llm,
 }
 
-/// Parakeet files all live under one Hugging Face repo.
+/// Pin all five files to the same revision as the verified model.
 macro_rules! parakeet_url {
     ($name:literal) => {
         concat!(
-            "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/main/",
+            "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/",
+            "58ad42ca7cd6be27495249391ac7ad53db30d16e/",
             $name
         )
     };
@@ -168,10 +169,10 @@ mod tests {
 
     #[test]
     fn parakeet_urls_point_at_their_own_file() {
-        const HF_PK: &str =
-            "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/main/";
+        const BASE: &str = "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve";
         for f in find("parakeet-v3").unwrap().files {
-            assert_eq!(f.url, format!("{HF_PK}{}", f.name));
+            let revision = "58ad42ca7cd6be27495249391ac7ad53db30d16e";
+            assert_eq!(f.url, format!("{BASE}/{revision}/{}", f.name));
         }
     }
 

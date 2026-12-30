@@ -4,7 +4,7 @@
 
 const ARM_MS = 4000;
 
-export function confirmButton(btn: HTMLButtonElement, question: string, action: () => void): void {
+export function confirmButton(btn: HTMLButtonElement, question: string | (() => string), action: () => void): void {
   const label = btn.textContent ?? "";
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -16,8 +16,10 @@ export function confirmButton(btn: HTMLButtonElement, question: string, action: 
   };
 
   btn.addEventListener("click", () => {
-    if (timer === undefined) {
-      btn.textContent = question;
+    const prompt = typeof question === "function" ? question() : question;
+    if (timer === undefined || btn.textContent !== prompt) {
+      clearTimeout(timer);
+      btn.textContent = prompt;
       btn.classList.add("armed");
       timer = setTimeout(disarm, ARM_MS);
       return;

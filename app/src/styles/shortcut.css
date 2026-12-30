@@ -1,0 +1,49 @@
+/* Keep the shortcut together, including on wrapping lines. Use the same
+   16-unit modifier drawings across the main window and the recorder. */
+.shortcut {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  white-space: nowrap;
+  gap: 0;
+  font: 400 11px/1 var(--font-ui);
+  color: var(--muted);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  padding: 5px 0;
+  border-radius: 7px;
+}
+
+.shortcut kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  font: 520 12px/1 var(--font-ui);
+  letter-spacing: -0.005em;
+  padding: 0 8px;
+  height: 16px;
+  min-width: 26px;
+  color: var(--text);
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.shortcut[data-platform="macos"] kbd + kbd { border-left: 1px solid var(--line); }
+
+.shortcut .modifier {
+  font-size: 0;
+  padding: 0 6px;
+}
+
+.modifier svg {
+  height: 13px;
+  width: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.55;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}

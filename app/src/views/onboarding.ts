@@ -6,13 +6,14 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { getSettings, saveOnboardingComplete, type TranscriptPayload } from "../main";
-import { mountOrb, type OrbHandle } from "../brand/components";
+import { getSettings, saveOnboardingComplete } from "../main";
+import { shortcutLabel } from "../components/shortcut";
 import { mountModelDownload, type ModelDownload } from "../components/model-download";
-import { displayHotkey, platform, privacySettingsUrl } from "../platform";
+import { platform, privacySettingsUrl } from "../platform";
 import type { EngineState, EngineStatusView, Trust } from "../types";
 import { showSmartOffer } from "./smart-offer";
 import { getStatus } from "../status";
+import { voiceExample } from "../components/voice-example";
 import { FIELD_READING_DISCLOSURE } from "../disclosure";
 
 const STEPS = ["welcome", "permissions", "model", "try"] as const;
@@ -23,7 +24,7 @@ const PERMISSION_POLL_MS = 2000;
 
 let root: HTMLElement;
 let step: Step = "welcome";
-let orb: OrbHandle | null = null;
+
 let download: ModelDownload | null = null;
 let pollTimer: ReturnType<typeof setInterval> | undefined;
 let sttState: EngineState["state"] = "missing";
@@ -47,8 +48,8 @@ function button(label: string, kind: "primary" | "ghost", onClick: () => void): 
   return b;
 }
 
-function hotkey(): string {
-  return displayHotkey(getSettings()?.hotkey ?? "CmdOrCtrl+Shift+Space");
+function hotkey() {
+  return shortcutLabel(getSettings()?.hotkey ?? "CmdOrCtrl+Shift+Space");
 }
 
 // ---------- chrome ----------
@@ -56,13 +57,12 @@ function hotkey(): string {
 function teardownStep() {
   clearInterval(pollTimer);
   pollTimer = undefined;
-  orb?.destroy();
-  orb = null;
+
   download?.destroy();
   download = null;
 }
 
-function frame(title: string, body: Node[], actions: Node[], above: Node[] = []) {
+function frame(title: string, body: Node[], actions: Node[]) {
   const index = STEPS.indexOf(step);
   const dots = h("ol", { className: "onb-dots" });
   dots.setAttribute("aria-label", `Step ${index + 1} of ${STEPS.length}`);
@@ -72,18 +72,27 @@ function frame(title: string, body: Node[], actions: Node[], above: Node[] = [])
   later[0]?.addEventListener("click", () => void finish());
 
   root.replaceChildren(
+    h("div", { className: "onb-art" }, h("div", { className: "rail-lockup" }, "Purl"), h("span", {}, "Your audio stays on this device")),
     h(
       "div",
       { className: "onb-panel" },
-      dots,
-      ...above,
+      h("div", { className: "onb-progress" }, dots,
+        h("span", {}, `${index + 1} of ${STEPS.length} · ${["Welcome", "Permissions", "Speech model", "Try it"][index]}`)),
       h("h1", { id: "onb-title", className: "onb-title" }, title),
       ...body,
       h("div", { className: "onb-actions" }, ...actions),
       ...later,
     ),
   );
-  root.querySelector<HTMLElement>(".btn-primary:not(:disabled), textarea")?.focus();
+  root.scrollTop = 0;
+  const primary = root.querySelector<HTMLElement>(".btn-primary:not(:disabled), textarea");
+  if (step !== "permissions" && primary && primary.getBoundingClientRect().bottom <= root.clientHeight) {
+    primary.focus({ preventScroll: true });
+  } else {
+    const heading = root.querySelector<HTMLElement>("#onb-title")!;
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+  }
 }
 
 function go(next: Step) {
@@ -98,45 +107,55 @@ const back = () => go(STEPS[STEPS.indexOf(step) - 1]);
 // ---------- 1. welcome ----------
 
 function welcome() {
-  // Decoration: the title says the same thing in words.
-  const art = h("div", { className: "onb-art" });
-  art.setAttribute("aria-hidden", "true");
   frame(
-    "Speak softly. Send it clean.",
+    "Speak softly.\nSend it clean.",
     [
       h(
         "p",
         { className: "onb-lede" },
-        `Hold ${hotkey()} and talk. Let go to paste. Purl types your words where your cursor is, tidied up. It all runs on this computer: no account, and your voice never leaves it.`,
+        "Hold ", hotkey(), " and speak in any text field. Release to insert your words.",
       ),
+      voiceExample(),
     ],
     [button("Set up Purl", "primary", () => go("permissions"))],
-    [art],
   );
-  const host = h("div");
-  art.append(host);
-  orb = mountOrb(host, { size: 200 });
 }
 
 // ---------- 2. permissions ----------
 
-const TRUST_LABEL: Record<Trust | "unknown", string> = {
+type PermissionState = Trust | "unknown" | "unasked";
+
+const TRUST_LABEL: Record<PermissionState, string> = {
   granted: "Allowed",
   denied: "Not allowed",
   not_required: "Not needed",
-  unknown: "Asked the first time you dictate",
+  unasked: "Not yet asked",
+  unknown: "Unknown",
 };
 
 function permissionRow(name: string, why: string, url: string) {
   const status = h("span", { className: "perm-status" });
+  const description = h("div", { className: "perm-why muted" }, why);
+  const action = button("Open Settings", "ghost", () => {
+    if (row.dataset.trust === "unasked") {
+      void invoke("request_mic_access").catch(() => {
+        description.textContent = "Couldn’t request access. Try starting dictation from Home.";
+      });
+    } else {
+      void openUrl(url);
+    }
+  });
   const row = h(
     "li",
     { className: "perm-row" },
-    h("div", {}, h("div", { className: "perm-name" }, name), h("div", { className: "perm-why muted" }, why)),
+    h("div", {}, h("div", { className: "perm-name" }, name), description),
     status,
-    button("Open Settings", "ghost", () => void openUrl(url)),
+    action,
   );
-  const set = (t: Trust | "unknown") => {
+  const set = (t: PermissionState) => {
+    if (row.dataset.trust === t) return;
+    action.textContent = t === "unasked" ? "Request access" : "Open Settings";
+    description.textContent = t === "unasked" ? "Ask macOS for microphone access to start dictating." : why;
     row.dataset.trust = t;
     status.textContent = TRUST_LABEL[t];
   };
@@ -144,8 +163,6 @@ function permissionRow(name: string, why: string, url: string) {
 }
 
 async function micTrust(): Promise<Trust | "unknown"> {
-  // mic_status lands with the platform layer; until then the OS asks on the
-  // first recording, which is what we say.
   return invoke<Trust>("mic_status").catch(() => "unknown" as const);
 }
 
@@ -167,10 +184,10 @@ function permissions() {
 
   const note = h("p", { className: "onb-note warn-text", hidden: true });
   frame(
-    "Two quick permissions.",
+    ax ? "Connect your Mac" : "Microphone access.",
     [
       h("p", { className: "onb-lede" }, os === "macos"
-        ? "macOS asks before any app can hear you or type for you. Turn Purl on in each, then come back here."
+        ? "Purl needs microphone access to hear you and Accessibility access to paste at your cursor."
         : "Windows asks before any app can use your microphone. Turn it on, then come back here."),
       h("ul", { className: "perm-list" }, ...rows),
       note,
@@ -180,7 +197,8 @@ function permissions() {
 
   const update = async () => {
     const m = await micTrust();
-    mic.set(m);
+    // The macOS backend uses not_required until the user answers the prompt.
+    mic.set(os === "macos" && m === "not_required" ? "unasked" : m);
     if (ax) ax.set((await getStatus().catch(() => null))?.pasteTrust ?? "denied");
     note.hidden = m !== "denied";
     note.textContent = "Purl can't hear you without the microphone. You can still continue and turn it on later.";
@@ -196,7 +214,7 @@ function model() {
   const next = button("Continue", "primary", () => go("try"));
   next.disabled = true;
   frame(
-    "Download the speech model.",
+    "Take dictation offline",
     [
       h("p", { className: "onb-lede" }, "Purl turns speech into text on your computer, so it needs this model once. After that it works offline."),
       slot,
@@ -222,8 +240,8 @@ function tryIt() {
   const status = h("p", { className: "onb-note muted", hidden: true });
   status.setAttribute("role", "status");
   frame(
-    "Try it.",
-    [h("p", { className: "onb-lede" }, `Hold ${hotkey()} and say something. Let go to paste.`), box, status],
+    "Try your shortcut",
+    [h("p", { className: "onb-lede" }, "Hold ", hotkey(), " and say something. Let go to see your words here."), box, status],
     [button("Back", "ghost", back), button("Finish", "primary", () => void finish())],
   );
   showWarmup();
@@ -241,6 +259,8 @@ function showWarmup() {
 async function finish() {
   teardownStep();
   root.classList.add("hidden");
+  root.replaceChildren(); // Drop the practice text when setup closes.
+  document.querySelector<HTMLElement>(".shell")!.inert = false;
   await saveOnboardingComplete(disclosureShown).catch(() => {
     // Non-fatal: setup shows again next launch.
   });
@@ -249,19 +269,20 @@ async function finish() {
 
 export function openOnboarding() {
   disclosureShown = false;
+  document.querySelector<HTMLElement>(".shell")!.inert = true;
   root.classList.remove("hidden");
   go("welcome");
+}
+
+export function showPracticeResult(text: string) {
+  if (step !== "try" || root.classList.contains("hidden")) return;
+  const box = root.querySelector<HTMLTextAreaElement>(".onb-try");
+  if (box) box.value = text;
 }
 
 export function initOnboarding() {
   root = document.getElementById("onboarding")!;
   document.getElementById("replay-tour")?.addEventListener("click", openOnboarding);
-
-  void listen<TranscriptPayload>("result", (e) => {
-    if (step !== "try" || root.classList.contains("hidden")) return;
-    const box = root.querySelector<HTMLTextAreaElement>(".onb-try");
-    if (box) box.value = e.payload.cleaned;
-  });
 
   const onEngine = (v: EngineStatusView) => {
     sttState = v.stt.state;

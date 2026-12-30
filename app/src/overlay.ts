@@ -2,20 +2,21 @@
 // driven by the app's events. Idle shows "Hold <hotkey>" (click to start
 // dictating); recording shows the live waveform and timer from "audio-level"
 // events, with ✕ cancel and ✓ finish-and-transcribe beside it; processing is
-// "Polishing" ("Warming up…" while the speech model loads); a finished
-// dictation flashes "Sent clean"; a failure flashes "Didn't catch that".
+// "Writing…" ("Warming up…" while the speech model loads); a finished
+// dictation shows the delivery mode; a failure flashes "Didn't catch that".
 // Transforms and learned corrections reuse the pill for a caption with a 5 s
 // countdown.
 
 // Must stay first: installs the dev-only Tauri mock (?mock=1) for previews.
 import "./dev/mock-tauri";
+import { shortcutLabel, renderShortcut } from "./components/shortcut";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { mountPill, type PillFlowState } from "./brand/components";
 import { watchSpeechEngine } from "./engine";
-import { micLevel } from "./level";
+import { voiceMeter } from "./level";
 import { getStatus } from "./status";
-import { pillHotkey } from "./platform";
+import { displayHotkey, pillHotkey } from "./platform";
 
 type AppState = "idle" | "recording" | "processing";
 type Flash = "done" | "error" | "celebrate";
@@ -43,6 +44,8 @@ const pill = mountPill(document.getElementById("capsule")!, {
   idleLabel: "Hold",
 });
 
+setHotkey(DEFAULT_HOTKEY);
+
 // What Rust last said, and a short-lived flash (done / error / caption) that
 // shows while Rust is idle. Recording and processing always win over a flash.
 let appState: AppState = "idle";
@@ -61,6 +64,7 @@ function currentView(): View {
 // live region, which makes a screen reader say it again, so a render that
 // changes neither (a repeat state event, an engine-status update) skips it.
 let shown = "";
+let copied = false;
 
 function render() {
   const view = currentView();
@@ -68,14 +72,19 @@ function render() {
   document.body.dataset.app = appState;
   const label =
     view === "error" ? ERROR_TEXT
+    : view === "done" ? (copied ? `Copied — ${displayHotkey("CmdOrCtrl+V")}` : "Paste requested")
     : view === "celebrate" ? caption
-    : view === "processing" && warming ? WARMING_TEXT
+    : view === "processing" ? (warming ? WARMING_TEXT : "Writing…")
     : undefined;
   const next = `${view}\n${label ?? ""}`;
   if (next !== shown) {
     shown = next;
     if (view === "error") pill.error(ERROR_TEXT);
     else pill.set(PILL_STATE[view], label);
+    if (view === "done" && copied) {
+      const message = control.querySelector<HTMLElement>('[data-layer="sent"] .purl-pill__label');
+      message?.replaceChildren("Copied — ", shortcutLabel("CmdOrCtrl+V"));
+    }
   }
   requestAnimationFrame(reportHitRect);
 }
@@ -115,10 +124,14 @@ new ResizeObserver(() => reportHitRect()).observe(control);
 
 // ---------- mic level and hotkey ----------
 
-void listen<number>("audio-level", (e) => pill.level(micLevel(e.payload)));
+const meter = voiceMeter(Array.from(control.querySelectorAll<HTMLElement>(".purl-pill__bars i:nth-last-child(-n+14):not(:last-child)")));
+meter.reset();
+void listen<number>("audio-level", (e) => {
+  if (appState === "recording") meter.push(e.payload);
+});
 
 function setHotkey(hk: string) {
-  pill.setHotkey(pillHotkey(hk || DEFAULT_HOTKEY));
+  renderShortcut(control.querySelector<HTMLElement>(".purl-pill__keys")!, hk || DEFAULT_HOTKEY);
 }
 void getStatus().then((s) => setHotkey(s.hotkey), () => {});
 // The main window broadcasts a newly recorded hotkey (main.ts).
@@ -132,15 +145,18 @@ void listen<string>("state", (e) => {
     case "processing":
     case "idle":
       if (e.payload === "recording") {
+        if (appState !== "recording") meter.reset();
         clearTimeout(flashTimer);
         flash = null;
       }
       appState = e.payload;
       render();
       break;
+    case "copied":
     case "done":
+      copied = e.payload === "copied";
       appState = "idle";
-      showFlash("done", DONE_MS);
+      showFlash("done", e.payload === "copied" ? 4000 : DONE_MS);
       break;
     case "error":
       appState = "idle";
@@ -148,9 +164,6 @@ void listen<string>("state", (e) => {
       break;
   }
 });
-
-// Every successful dictation gets "Sent clean".
-void listen("result", () => showFlash("done", DONE_MS));
 
 control.addEventListener("click", (e) => {
   if (appState !== "idle" || (e.target as HTMLElement).closest("button")) return;
@@ -178,8 +191,8 @@ function celebrate(text: string) {
   fillEl.style.transform = "scaleX(0)";
 }
 
-void listen<string>("transform-result", (e) => celebrate(`"${e.payload}" applied`));
-void listen<string>("correction-learned", (e) => celebrate(`Got it, "${e.payload}" logged`));
+void listen<string>("transform-result", (e) => celebrate(`"${e.payload}" ready`));
+void listen("correction-learned", () => celebrate("Correction learned"));
 
 // The only live signal that the app is reading the field it pasted into.
 // macOS will not show one: the Accessibility grant was already given for

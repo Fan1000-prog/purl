@@ -1,0 +1,159 @@
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  background-color: rgba(0, 0, 0, 0);
+  overflow: hidden;
+  height: 100%;
+  user-select: none;
+  -webkit-user-select: none;
+  font-family: var(--font-ui);
+}
+body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  padding-bottom: 24px;
+  box-sizing: border-box;
+}
+
+/* #pill is also the exact hit region reported to the native window. */
+#pill {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 0 4px;
+  border: 1px solid var(--library);
+  background: var(--library);
+  border-radius: 99px;
+  box-shadow: 0 2px 4px rgb(33 15 25 / 20%), 0 9px 19px -5px rgb(48 22 32 / 30%);
+}
+body[data-app="idle"] #pill { cursor: pointer; }
+#capsule.purl-pill {
+  --pill-reserve: 345px;
+  --pill-h: 34px;
+  --pill-pad-l: 36px;
+  --pill-pad-r: 10px;
+  --pill-bar-gap: 1.5px;
+  --pill-timer-gap: 7px;
+  --signal: var(--signal-ink);
+  --text: var(--library-text);
+  --muted: var(--library-text);
+  font: 500 12px/1 var(--font-folio);
+  width: auto;
+  max-width: var(--pill-reserve);
+}
+#capsule[data-state="listening"] { --pill-pad-l: 7px; --pill-pad-r: 7px; --pill-h: 36px; }
+#capsule:not([data-state="idle"]):not([data-state="listening"]) { --pill-pad-l: 10px; }
+#capsule .purl-pill__shell, #capsule .purl-pill__body {
+  padding: 0;
+  box-shadow: none;
+  background: none;
+  border-radius: inherit;
+}
+#capsule .purl-pill__shell { transition: width .28s cubic-bezier(.2,0,0,1); }
+#capsule .purl-pill__spin, #capsule:not([data-state="idle"]) .purl-pill__tick { display: none; }
+#capsule .purl-pill__tick {
+  left: 8px;
+  width: 19px;
+  height: 19px;
+  background: var(--signal-ink);
+  mask: url("../alpine/mark.svg") center / contain no-repeat;
+}
+#capsule .purl-pill__tick svg { display: none; }
+#capsule .purl-pill__keys { margin-left: 2px; }
+#capsule .shortcut[data-platform] kbd + kbd { border: none; }
+#capsule .purl-pill__shimmer { animation: none; background: none; color: var(--text); }
+#capsule .purl-pill__shimmer::before { content: ""; display: inline-block; height: 13px; width: 2px; margin-right: 8px; background: var(--signal-ink); vertical-align: -2px; }
+#capsule .purl-pill__bars i { background: var(--signal-ink); width: 2px; transform: none; max-height: 18px; }
+#capsule .purl-pill__bars { height: 22px; }
+#capsule .purl-pill__bars i:nth-last-child(n+15) { display: none; }
+#capsule .purl-pill__bars i:last-child { transform: none; height: 5px; }
+#capsule .purl-pill__timer { color: var(--library-text); font: 500 12px/1 var(--font-folio); font-variant-numeric: tabular-nums; }
+#capsule .purl-pill__keys, #capsule .shortcut { padding: 0; background: transparent; gap: 6px; border: none; color: var(--text); }
+#capsule kbd { border: none; padding: 0; min-width: 0; font: 500 11px/1 var(--font-folio); }
+#capsule .shortcut kbd.modifier { font-size: 0; padding: 0; }
+#capsule .modifier svg { width: 12px; height: 12px; }
+#pill button {
+  display: none;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  padding: 0;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: var(--library-text);
+  cursor: pointer;
+}
+body[data-view="recording"] #pill button { display: flex; }
+#pill #confirm { background: #ffb298; color: var(--library); }
+#pill #confirm svg { width: 18px; height: 18px; }
+#pill #cancel svg { width: 14px; height: 14px; }
+#pill button:focus-visible { outline: 2px solid var(--signal-ink); outline-offset: 2px; }
+@media (hover: hover) {
+  #pill #cancel:hover { background: var(--library-active); }
+  #pill #confirm:hover { filter: brightness(1.08); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #capsule .purl-pill__shell, #countdown-fill { transition: none !important; }
+}
+
+/* ---------- countdown under a transform / correction caption ---------- */
+#countdown {
+  display: none;
+  position: absolute;
+  left: 28px;
+  right: 28px;
+  bottom: 5px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--line);
+  overflow: hidden;
+  pointer-events: none;
+}
+body[data-view="celebrate"] #countdown {
+  display: block;
+}
+#countdown-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--text);
+  transform-origin: left;
+}
+
+/* ---------- watch indicator: dot while a correction window is open ---------- */
+/* A badge on the capsule's top-right edge. pointer-events is off, so
+   it never changes what the pill can click. The Night ring holds an
+   edge over any app behind the overlay. */
+#capsule-wrap {
+  position: relative;
+  display: flex;
+}
+#watching {
+  position: absolute;
+  top: -2px;
+  right: 6px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--warn);
+  border: 2px solid var(--night);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-base) var(--ease-out);
+}
+body.watching #watching {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #watching {
+    transition: none;
+  }
+}

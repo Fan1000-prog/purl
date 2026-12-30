@@ -17,75 +17,23 @@ body {
   min-height: 100vh;
 }
 
-.rail {
-  position: sticky;
-  top: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  width: 208px;
-  height: 100vh;
-  flex: none;
-  padding: 22px 12px 16px;
-  border-right: 1px solid var(--line);
-  background: var(--bg);
-}
-
 .rail-lockup {
-  display: block;
-  flex: none;
-  width: 78px;
-  height: 30px;
-  margin: 2px 12px 26px;
-  color: var(--text);
-}
-
-.nav-btn {
-  position: relative;
   display: flex;
   align-items: center;
-  gap: 11px;
-  width: 100%;
-  padding: 8px 12px;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  background: none;
-  color: var(--muted);
-  font-weight: 500;
-  text-align: left;
-  cursor: pointer;
-  transition: color 0.15s ease, background-color 0.15s ease;
+  margin: 0 10px 27px;
+  gap: 7px;
+  font-size: 26px;
+  letter-spacing: -0.055em;
+  font-weight: 615;
+  line-height: 1;
 }
-
-.nav-btn:hover {
-  color: var(--text);
-  background: var(--surface);
-}
-
-.nav-btn.active {
-  color: var(--text);
-  background: var(--surface);
-  border-color: var(--line);
-}
-
-/* The breath bead marks where you are. */
-.nav-btn.active::after {
+.rail-lockup::before {
   content: "";
-  width: 6px;
-  height: 6px;
-  margin-left: auto;
-  border-radius: 50%;
-  background: var(--bead);
+  width: 1.26em;
+  height: 1.26em;
+  background: currentColor;
+  mask: url("./alpine/mark.svg") center / contain no-repeat;
 }
-
-.nav-btn svg {
-  flex: none;
-}
-
-.nav-settings {
-  margin-top: auto;
-}
-
 .update-badge {
   width: 8px;
   height: 8px;
@@ -94,20 +42,15 @@ body {
   background: var(--warn);
 }
 
-/* The update badge takes the bead's place. */
-.nav-settings.active:has(.update-badge:not(.hidden))::after {
-  display: none;
-}
-
 #content {
   flex: 1;
   min-width: 0;
-  padding: 40px 36px 56px;
+  padding: 36px 39px 38px;
 }
 
 .view {
   display: none;
-  max-width: 720px;
+  max-width: 780px;
   margin: 0 auto;
 }
 
@@ -121,45 +64,12 @@ body {
   gap: 20px;
 }
 
-/* Narrow windows: the rail keeps its icons and drops the words. */
-@media (max-width: 720px) {
-  .rail {
-    width: 64px;
-    padding: 16px 8px;
-  }
-  .rail-lockup {
-    width: 40px;
-    height: 30px;
-    margin: 0 0 18px;
-  }
-  .nav-btn {
-    justify-content: center;
-    padding: 10px;
-  }
-  .nav-btn.active::after {
-    display: none;
-  }
-  .nav-btn span:not(.update-badge) {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-  .update-badge {
-    position: absolute;
-    top: 6px;
-    right: 6px;
-  }
-  #content {
-    padding: 24px 16px 40px;
-  }
-}
-
 /* ---------- page furniture ---------- */
 
 .page-title {
-  font-size: 40px;
+  font-size: 32px;
+  font-weight: 555;
+  letter-spacing: -.036em;
 }
 
 .page-head {
@@ -180,25 +90,21 @@ body {
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 20px 22px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-xl);
-  background: var(--surface);
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
 }
 
 .panel-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
 
-/* Section names are small mono eyebrows; the page title carries the serif. */
 .panel-title {
-  font: 500 11px/1.2 var(--font-mono);
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--muted);
+  font: 580 16px/1.4 var(--font-ui);
+  color: var(--text);
 }
 
 .panel p {
@@ -226,11 +132,7 @@ body {
 
 .empty {
   margin: 0;
-  padding: 22px 18px;
-  border: 1px dashed var(--line);
-  border-radius: var(--radius-md);
   color: var(--muted);
-  text-align: center;
 }
 
 .error-state {
@@ -274,17 +176,18 @@ body {
 .segmented {
   display: inline-flex;
   flex: none;
-  padding: 3px;
+  padding: 2px;
   border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--bg);
+  border-radius: 9px;
+  background: var(--surface);
 }
 
 .segmented button {
   min-height: 28px;
-  padding: 0 14px;
+  padding: 0 12px;
+  font-size: 13px;
   border: none;
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   background: none;
   color: var(--muted);
   font-weight: 500;
@@ -292,8 +195,9 @@ body {
 }
 
 .segmented button[aria-checked="true"] {
-  background: var(--accent);
-  color: var(--accent-ink);
+  background: var(--raised);
+  color: var(--text);
+  box-shadow: var(--paper-shadow);
 }
 
 .segmented button:disabled {
@@ -319,14 +223,11 @@ body {
 }
 
 .list-item {
-  padding: 12px 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--surface);
+  padding: 10px 0;
 }
 
-.panel .list-item {
-  background: var(--bg);
+.list-item + .list-item {
+  border-top: 1px solid var(--line);
 }
 
 .list-row {
@@ -357,7 +258,7 @@ body {
   align-items: center;
   gap: 4px 12px;
   color: var(--muted);
-  font: 400 12px/1.4 var(--font-mono);
+  font: 400 13px/1.4 var(--font-ui);
 }
 
 .row-meta .btn {
@@ -366,123 +267,145 @@ body {
 
 /* ---------- home ---------- */
 
-/* The hero sits on a soft atmospheric field (fern top-left, terracotta
-   bottom-right) with the voice orb on it. Text sits on --surface-level
-   contrast: the field tints are faint enough that --text / --muted keep
-   their --surface ratios (checked as "hero" in contrast.mjs). */
-.home-hero {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 24px;
-  padding: 24px 24px 24px 20px;
+#home-offer:empty,
+#note:empty,
+#last-meta:empty,
+#history-list:empty,
+#snippet-msg:empty,
+#dict-msg:empty {
+  display: none;
+}
+
+#note {
+  margin: 0;
+  padding-inline: 4px;
+}
+
+.voice-example {
+  background: linear-gradient(118deg, var(--surface), color-mix(in srgb, var(--bg) 67%, var(--surface)));
   border: 1px solid var(--line);
-  border-radius: var(--radius-xl);
-  background:
-    radial-gradient(120% 140% at 0% 0%, var(--field-a), transparent 55%),
-    radial-gradient(120% 140% at 100% 100%, var(--field-b), transparent 60%),
-    var(--surface);
-  overflow: hidden;
+  border-radius: var(--radius-lg);
+  padding: 17px 22px;
+  box-shadow: var(--paper-shadow);
+}
+.copy-action::before {
+  content: "";
+  width: 9px;
+  height: 10px;
+  border: 1.3px solid currentColor;
+  border-radius: 2px;
+  box-shadow: -3px -3px 0 -1px var(--bg), -3px -3px 0 0 currentColor;
+}
+.example-head, .starters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.example-head { justify-content: space-between; }
+.example-label { font-weight: 590; }
+.example-next {
+  color: var(--accent);
+  background: none;
+  cursor: pointer;
+  padding: 4px 1px;
+  border: 0;
+  font-size: 13px;
+  font-weight: 550;
+}
+.example-next::after { content: " →"; }
+.example-next:hover { text-decoration: underline; }
+.example-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+  margin: 14px 0 5px;
+}
+.example-columns > div + div { border-left: 1px solid var(--line); padding-left: 22px; }
+.example-columns span {
+  font: 500 10.5px/1.4 var(--font-mono);
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+.example-columns p {
+  margin: 6px 0 0;
+  white-space: pre-line;
+  font-size: 15px;
+  text-wrap: pretty;
+}
+.example-columns mark {
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  color: var(--accent);
+  border-radius: 4px;
+  padding-inline: 3px;
+  white-space: nowrap;
 }
 
-/* The orb's layout box; data-state mirrors the hero state. The orb itself is
-   larger and centred on it, so its glow bleeds past the box. */
-.home-orb {
-  position: relative;
-  flex: none;
-  width: 132px;
-  height: 132px;
+.activity { padding: 15px 4px 0; border-top: 1px solid var(--line); }
+.activity summary {
+  display: flex;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 520;
+  align-items: center;
+  gap: 9px;
 }
-
-#home-orb {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  translate: -50% -50%;
+.activity summary::-webkit-details-marker { display: none; }
+.activity summary:hover { color: var(--text); }
+.activity summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+  margin: 0 6px 3px 4px;
 }
-
-.home-orb[data-state="blocked"] {
-  opacity: 0.45;
-  filter: saturate(0.4);
-}
-
-.home-hero-text {
-  flex: 1;
-  min-width: 0;
-}
-
-.home-hero-text .page-title {
-  font-size: 36px;
-}
-
-.home-hero-text p {
-  margin: 8px 0 0;
-}
-
-/* Inverted while recording: --bg on --text is checked by contrast.mjs. */
-#toggle-btn.is-recording {
-  background: var(--text);
-  color: var(--bg);
-}
-
-@media (max-width: 560px) {
-  .home-hero {
-    flex-wrap: wrap;
-    justify-content: center;
-    text-align: center;
-  }
-  .home-hero-text {
-    flex-basis: 100%;
-  }
-  #toggle-btn {
-    width: 100%;
-  }
-}
-
-.last-text {
-  font-size: 17px;
-  line-height: 1.55;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
+.activity[open] summary::after { transform: rotate(225deg); margin-block: 3px 0; }
+#today-total { margin-left: auto; font-size: 12px; }
 .stats {
+  margin-top: 16px;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
   gap: 12px;
 }
+.stat { display: flex; flex-direction: column; gap: 2px; }
+.stat-num { font-size: 22px; font-weight: 540; font-variant-numeric: tabular-nums; }
+.stat-label { color: var(--muted); font: 400 13px/1.3 var(--font-ui); }
 
-.stat {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+@media (max-width: 820px) {
+  .page-head { flex-wrap: wrap; }
+  .hotkey-recorder { justify-content: flex-start; }
 }
-
-.stat-num {
-  font-family: var(--font-display);
-  font-size: 34px;
-  line-height: 1.05;
-  font-variant-numeric: tabular-nums;
-}
-
-.stat-label {
-  color: var(--muted);
-  font: 400 12px/1.3 var(--font-mono);
-}
-
-.history-item {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.history-text {
-  margin: 0;
-  overflow-wrap: anywhere;
+@media (max-width: 590px) {
+  .page-title { font-size: 25px; }
+  .example-columns { grid-template-columns: 1fr; gap: 10px; }
+  .example-columns > div + div { border: none; padding: 0; }
+  .voice-example { padding: 14px 16px; }
+  .example-next { padding-block: 2px; }
 }
 
 /* ---------- forms ---------- */
 
+.starters { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.starters button {
+  color: var(--text);
+  padding: 5px 10px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  cursor: pointer;
+}
+.starters button:hover { border-color: var(--accent); }
+.add-form, .settings-group {
+  padding: clamp(14px, 2.4vw, 22px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--bg) 46%, var(--surface));
+}
+.settings-group > .setting:last-child { padding-bottom: 0; }
 .add-form {
   display: flex;
   flex-wrap: wrap;
@@ -569,54 +492,55 @@ body {
 
 .transform-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
 
 .transform-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px 18px;
+  padding: 18px 20px;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  transition: border-color .15s ease, background-color .15s ease;
+}
+.transform-card:not(.editing) { cursor: pointer; }
+.transform-card:hover:not(.editing) { background: var(--surface); }
+.transform-card.editing {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 18px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-xl);
+  align-items: stretch;
   background: var(--surface);
-  cursor: pointer;
-  transition: border-color 0.15s ease;
 }
+.transform-card.editing :is(.transform-chip,.card-sub) { display: none; }
 
-.transform-card:hover:not(.editing) {
-  border-color: var(--muted);
-}
-
-.transform-card.editing {
-  grid-column: 1 / -1;
-  cursor: default;
-}
-
-.transform-create {
-  border-style: dashed;
-  background: none;
-}
-
-.transform-chip {
-  align-self: flex-start;
-}
-
-.transform-plus {
-  font-family: var(--font-display);
-  font-size: 30px;
-  line-height: 1;
-  color: var(--accent);
-}
-
-.card-title {
-  font-weight: 500;
-}
-
-.card-sub {
+.transform-chip, .transform-plus {
+  grid-column: 2;
+  grid-row: 1 / span 2;
   color: var(--muted);
   font-size: 13px;
+}
+.transform-create:not(.editing) { border-style: dashed; }
+.transform-plus {
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--surface);
+  height: 30px;
+  width: 30px;
+  font: 400 21px/1 var(--font-ui);
+  color: var(--accent);
+}
+.card-title { font-size: 16px; font-weight: 560; }
+.card-sub { color: var(--muted); font-size: 14px; }
+.card-title, .card-sub { overflow-wrap: anywhere; }
+
+@media (max-width: 540px) {
+  .transform-card { display: flex; flex-direction: column; align-items: flex-start; }
+  .transform-chip, .transform-plus { margin-bottom: 5px; }
 }
 
 .transform-editor {
@@ -701,7 +625,7 @@ body {
   height: 24px;
   margin: 0;
   border: 1px solid var(--control-line);
-  border-radius: 999px;
+  border-radius: 20px;
   background: var(--bg);
   cursor: pointer;
   transition: background 0.15s ease, border-color 0.15s ease;
@@ -750,6 +674,7 @@ body {
 }
 
 .hotkey-recorder {
+  max-width: 100%;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -809,7 +734,7 @@ body {
   margin-top: 6px;
 }
 
-/* ---------- celebrate: a quiet toast with the done ripple ---------- */
+/* ---------- celebrate: brief feedback ---------- */
 
 #celebrate-root {
   position: fixed;
@@ -817,36 +742,6 @@ body {
   pointer-events: none;
   z-index: 999;
   overflow: hidden;
-}
-
-.confetti-burst {
-  position: absolute;
-  top: 0;
-  left: 50%;
-  width: 0;
-  height: 0;
-}
-
-.confetti-piece {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  opacity: 0;
-  animation: confetti-fall var(--duration) var(--delay) cubic-bezier(0.15, 0.6, 0.4, 1) forwards;
-}
-
-@keyframes confetti-fall {
-  0% {
-    opacity: 1;
-    transform: translate(0, -10px) scale(1);
-  }
-  100% {
-    opacity: 0;
-    transform: translate(var(--x), var(--fall, 160px)) scale(0.4);
-  }
 }
 
 .celebrate-toast {
@@ -860,34 +755,19 @@ body {
   opacity: 0;
   padding: 10px 18px 10px 14px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
   box-shadow: var(--shadow-md);
   color: var(--text);
   font-weight: 500;
-  white-space: nowrap;
+  max-width: 90vw;
+  overflow-wrap: anywhere;
   transition: opacity 0.2s ease, transform 0.2s ease;
-}
-
-/* The breath bead leads every toast. */
-.celebrate-toast::before {
-  content: "";
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--bead);
 }
 
 .celebrate-toast.in {
   opacity: 1;
   transform: translate(-50%, 0);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .confetti-piece {
-    display: none;
-  }
 }
 
 .transform-grid > .error-state {

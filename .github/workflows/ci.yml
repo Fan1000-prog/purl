@@ -10,13 +10,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-14, windows-latest]
+        os: [macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
         working-directory: app/src-tauri
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
         with:
           components: rustfmt, clippy
@@ -37,6 +39,66 @@ jobs:
         working-directory: .
         shell: bash
       - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
+      # ort-sys copies DLLs into these paths even without example targets.
+      - name: Prepare ONNX Runtime copy destinations
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          foreach ($dir in @("target/debug", "target/debug/build")) {
+            New-Item -ItemType Directory -Force -Path "$dir/examples", "$dir/deps" | Out-Null
+          }
+      - run: cargo clippy --locked --all-targets -- -D warnings
       # Unit tests and everything under tests/ (integration tests).
-      - run: cargo test
+      # The system DLL takes precedence over PATH. Keep the verified runtime
+      # beside the test binaries even when Cargo separates build outputs.
+      - name: Stage pinned ONNX Runtime for Windows tests
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $artifacts = cargo test --locked --no-run --message-format=json-render-diagnostics
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $dirs = $artifacts | ConvertFrom-Json |
+            Where-Object { $_.profile.test -and $_.executable } |
+            ForEach-Object { Split-Path -Parent $_.executable } |
+            Sort-Object -Unique
+          if (-not $dirs) { throw "Cargo reported no test executables" }
+          foreach ($dir in $dirs) {
+            Write-Host "Staging ONNX Runtime in $dir"
+            Copy-Item -Path "$env:ORT_LIB_LOCATION/*.dll" -Destination $dir -Force
+          }
+      - run: cargo test --locked
+      # Opt in via the PR description before pushing. Use the app's downloader
+      # so the same registry hashes and model layout apply in tests.
+      - name: Transcribe recorded speech with Parakeet
+        if: runner.os == 'macOS' && contains(github.event.pull_request.body, '[x] Run real-model checks')
+        timeout-minutes: 12
+        run: |
+          cargo run --example fetch_models -- parakeet-v3
+          cargo test --test parakeet_real -- --ignored --test-threads=1 --nocapture
+      - name: Check Smart cleanup and server shutdown
+        if: "!cancelled() && runner.os == 'macOS' && contains(github.event.pull_request.body, '[x] Run real-model checks')"
+        timeout-minutes: 15
+        run: |
+          npm --prefix .. run fetch-llama
+          cargo run --example fetch_models -- qwen3.5-2b
+          cargo test --lib -- --ignored --test-threads=1 --nocapture real_cleanup_quality_on_cpu sidecar_dies_with_app
+      - name: Measure Smart cleanup against the six-second desktop target
+        if: runner.os == 'macOS' && contains(github.event.pull_request.body, '[x] Run real-model checks')
+        timeout-minutes: 8
+        run: cargo test --lib -- --ignored --test-threads=1 --nocapture smart_real
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm test

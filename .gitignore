@@ -10,3 +10,19 @@ playwright-report/
 .lighthouseci/
 app/src-tauri/vendor/llama/*
 !app/src-tauri/vendor/llama/.gitkeep
+
+# Local signing, development secrets and Purl profile data
+.env
+.env.*
+!.env.example
+*.key
+*.p8
+*.p12
+*.pfx
+*.pem
+*.keychain-db
+*.mobileprovision
+*.log
+history.jsonl*
+learned.jsonl*
+/app/src-tauri/ort-libs/
