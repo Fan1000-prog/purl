@@ -6,7 +6,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { getSettings, saveOnboardingComplete, type TranscriptPayload } from "../main";
+import { getSettings, saveOnboardingComplete } from "../main";
 import { shortcutLabel } from "../components/shortcut";
 import { mountModelDownload, type ModelDownload } from "../components/model-download";
 import { platform, privacySettingsUrl } from "../platform";
@@ -259,6 +259,7 @@ function showWarmup() {
 async function finish() {
   teardownStep();
   root.classList.add("hidden");
+  root.replaceChildren(); // Drop the practice text when setup closes.
   document.querySelector<HTMLElement>(".shell")!.inert = false;
   await saveOnboardingComplete(disclosureShown).catch(() => {
     // Non-fatal: setup shows again next launch.
@@ -273,15 +274,15 @@ export function openOnboarding() {
   go("welcome");
 }
 
+export function showPracticeResult(text: string) {
+  if (step !== "try" || root.classList.contains("hidden")) return;
+  const box = root.querySelector<HTMLTextAreaElement>(".onb-try");
+  if (box) box.value = text;
+}
+
 export function initOnboarding() {
   root = document.getElementById("onboarding")!;
   document.getElementById("replay-tour")?.addEventListener("click", openOnboarding);
-
-  void listen<TranscriptPayload>("result", (e) => {
-    if (step !== "try" || root.classList.contains("hidden")) return;
-    const box = root.querySelector<HTMLTextAreaElement>(".onb-try");
-    if (box) box.value = e.payload.cleaned;
-  });
 
   const onEngine = (v: EngineStatusView) => {
     sttState = v.stt.state;

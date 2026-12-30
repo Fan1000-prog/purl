@@ -74,8 +74,13 @@ These files have no separate app-level encryption. Protect your OS account
 and backups. Diagnostics can include timing, permission state, hotkeys,
 paths and errors. Review them privately.
 
+The main window fetches the latest transcript through a command the
+floating recorder cannot call. The notification that a result is ready
+contains no text.
+
 **Dictation → … → Clear history** clears the history files and the app's
-cached last result. Stars use timestamp and timing metadata in webview
+cached last result, even if a failed paste left no saved entry.
+Stars use timestamp and timing metadata in webview
 local storage. They are pruned as entries expire and cleared with history.
 They do not create additional transcript copies. Statistics are separate.
 

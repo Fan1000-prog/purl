@@ -191,7 +191,8 @@ Windows doesn't have this yet.
   **Copy** in this view copies the version on screen.
 - Star an entry to find it in **Starred**. Stars do not extend retention.
 - **Dictation options (…) → Clear history** asks for confirmation. It
-  clears saved transcripts and their stars. Word totals, learned
+  clears saved transcripts, their stars and the last unsaved result,
+  even if the first paste failed. Word totals, learned
   corrections and copies in other apps are separate.
 - **Insights** shows today’s words, lifetime words, words per minute,
   dictation count and the past seven days.

@@ -88,7 +88,8 @@
 #home-state:not([data-state=listening]) #home-level, #browse, #close-history,
 #toggle-btn:not(.is-recording) .stop, #toggle-btn.is-recording .mic,
 #view-home:not(.reading) :is(#stamp,#star-result,#copy-text),
-#view-home.reading :is(#list-title,#home-state), #view-home.starred :is(#home-state,#input-info,#last-empty) { display:none }
+#view-home.reading #list-title, #view-home.starred :is(#input-info,#last-empty),
+#view-home:is(.reading,.starred) #home-state:not([data-state=listening]) { display:none }
 #view-home:is(.reading,.starred) .folio-head { margin-top:24px }
 #reader { padding-bottom:22px; margin-bottom:10px }
 .reading #history-list, .reading #history-empty { display:none }

@@ -1116,8 +1116,10 @@ fn run_pipeline(
         transcribe_ms,
         cleanup_ms,
     };
-    *app.state::<AppState>().last_result.lock().unwrap() = Some(payload.clone());
-    let _ = app.emit_to("main", "result", &payload);
+    *app.state::<AppState>().last_result.lock().unwrap() = Some(payload);
+    // Global listeners can hear targeted events. Only the main window
+    // can fetch the transcript through get_last_result.
+    let _ = app.emit_to("main", "result", ());
 
     let paste_trust = platform::injector().can_inject();
 

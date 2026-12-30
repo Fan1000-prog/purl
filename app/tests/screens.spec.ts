@@ -401,6 +401,45 @@ test("Cadence keeps a failed paste available across history selection", async ({
   await expect(page.locator("#star-result")).toBeHidden();
 });
 
+test("a failed first paste can be discarded even with no saved history", async ({ page }) => {
+  await open(page, "&models=ready");
+  const reads = (await calls(page, "get_last_result")).length;
+  await page.evaluate(() => {
+    window.__purlMock!.emit("result", { raw: "first", cleaned: "First." });
+    window.__purlMock!.emit("pipeline-error", "Paste failed.");
+  });
+  await expect(page.locator("#last-text")).toHaveText("First.");
+  expect(await calls(page, "get_last_result")).toHaveLength(reads + 1);
+  await page.getByLabel("Dictation options").click();
+  const clear = page.locator("#clear-history-btn");
+  await clear.click();
+  await expect(clear).toHaveText("Discard the unsaved dictation?");
+  await clear.click();
+  await expect(page.locator("#last-empty")).toBeVisible();
+  await expect(page.locator("#last-text")).not.toContainText("First.");
+  await expect(page.locator("#recover")).toBeHidden();
+  expect(await calls(page, "clear_history")).toHaveLength(1);
+});
+
+test("narrow Dictation keeps recording controls accessible after a transcript", async ({ page }) => {
+  await page.setViewportSize({ width: 540, height: 640 });
+  await open(page, "&models=ready");
+  await page.evaluate(() => window.__purlMock!.dictate("A short test."));
+  await expect(page.locator("#last-text")).toHaveText("A short test.");
+  await page.locator("#back-list").click();
+  await page.locator("#close-history").click();
+  await expect(page.locator("#toggle-btn")).toBeVisible();
+  await go(page, "home");
+  await page.locator("#toggle-btn").click();
+  await go(page, "home");
+  await expect(page.locator("#toggle-btn")).toBeVisible();
+  await expect(page.locator("#toggle-btn")).toHaveText("Finish");
+  await page.locator("#browse").click();
+  await page.locator("#history-list .history-entry").first().click();
+  await page.locator("#cancel-recording").click();
+  await expect(page.locator("#home-state")).toHaveAttribute("data-state", "idle");
+});
+
 test("Cadence narrow history closes safely and preserves keyboard access", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 560 });
   await open(page, "&data=demo&models=ready");

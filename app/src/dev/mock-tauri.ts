@@ -110,7 +110,12 @@ function install() {
   let nextId = 1;
 
   let phase = "idle";
+  let lastResult: unknown = null;
   const emit = (event: string, payload: unknown) => {
+    if (event === "result") {
+      lastResult = payload;
+      payload = null;
+    }
     if (event === "state") phase = payload === "recording" || payload === "processing" ? payload : "idle";
     for (const id of listeners.get(event) ?? []) callbacks.get(id)?.({ event, id, payload });
   };
@@ -216,6 +221,7 @@ function install() {
     get_history: () => history,
     clear_history: () => {
       history.length = 0;
+      lastResult = null;
       return null;
     },
     get_stats: () => ({
@@ -250,7 +256,7 @@ function install() {
       glossary = content;
       return null;
     },
-    get_last_result: () => (history.length ? { ...history[history.length - 1], note: null } : null),
+    get_last_result: () => lastResult ?? (history.length ? { ...history[history.length - 1], note: null } : null),
     set_hotkey: ({ newHotkey }) => {
       settings.hotkey = newHotkey;
       return null;

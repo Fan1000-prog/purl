@@ -23,6 +23,11 @@ window. Search your last 50 dictations, star entries, compare the original
 with the cleaned text, or open **Insights** to see your week. The compact
 recorder stays near the bottom of the screen while you work in another app.
 
+<p align="center">
+  <img src="docs/images/setup.png" width="49%" alt="Purl setup showing how to dictate a line break">
+  <img src="docs/images/transcript.png" width="49%" alt="A sample transcript in dark mode with Copy, Star and Show original controls">
+</p>
+
 [First run and shortcuts](docs/GUIDE.md) · [What stays on your device](docs/PRIVACY.md) · [Security](SECURITY.md)
 
 ## Install
@@ -70,6 +75,10 @@ and packages the helper and DLLs with the app. A bare executable alone
 may lack those resources.
 
 ## Quick guide
+
+<p align="center">
+  <img src="docs/images/shortcut.png" width="420" alt="Floating recorder showing the hold-to-dictate shortcut on Mac">
+</p>
 
 | Do this | To |
 |---|---|

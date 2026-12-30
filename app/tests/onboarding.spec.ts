@@ -63,6 +63,7 @@ test("happy path: welcome → permissions → download → try it → finish", a
   await page.evaluate(() => window.__purlMock!.dictate("Testing Purl, one two three."));
   await expect(panel(page).locator(".onb-try")).toHaveValue("Testing Purl, one two three.");
   await primary(page).click(); // Finish
+  await expect(page.locator(".onb-try")).toHaveCount(0);
 
   await expect(panel(page)).toBeHidden();
   const saved = await lastSaved(page);

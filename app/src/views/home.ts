@@ -10,6 +10,7 @@ import { SPEECH_MODEL, watchSpeechEngine } from "../engine";
 import { getStatus } from "../status";
 import { privacySettingsUrl } from "../platform";
 import { renderStats } from "./insights";
+import { showPracticeResult } from "./onboarding";
 import type { Trust } from "../types";
 import { renderShortcut, shortcutLabel } from "../components/shortcut";
 import { voiceExample } from "../components/voice-example";
@@ -149,6 +150,7 @@ function syncClock(running: boolean) {
 let entries: HistoryEntry[] = [];
 let selected: HistoryEntry | null = null;
 let revision = 0;
+let resultRequest = 0;
 let starredOnly = false;
 const starKey = "purl.historyStars";
 const keyOf = (e: HistoryEntry) => [e.ts, e.record_ms, e.transcribe_ms, e.cleanup_ms].join("-");
@@ -263,11 +265,11 @@ function renderHistory() {
     const li = document.createElement("li");
     li.className = "history-item";
     const item = actionButton("", () => {
+      if ($("content").dataset.view !== "home") switchView("home");
       readEntry(true);
       selected = e;
       showRaw = false;
       browse(false);
-      if ($("content").dataset.view !== "home") switchView("home");
       renderLast();
       list.querySelectorAll<HTMLButtonElement>(".history-entry").forEach(b => {
         b.setAttribute("aria-current", String(b === item));
@@ -339,7 +341,7 @@ async function refreshHistory() {
     for (const k of stars) if (!entries.some(e => keyOf(e) === k)) stars.delete(k);
     if (stars.size !== previous) storeStars();
     $("history-error").classList.add("hidden");
-    $("clear-history-btn").hidden = !entries.length;
+    $("clear-history-btn").hidden = !entries.length && !last;
     renderHistory();
     renderLast();
   } catch {
@@ -370,13 +372,13 @@ export function initHome() {
 
   const pane = document.querySelector<HTMLElement>(".folio-scroll")!;
   $("back-list").onclick = () => {
+    readEntry(false);
+    pane.scrollTop = 0;
     if (compact.matches) {
       browse(true);
       $("search-history").focus();
       return;
     }
-    readEntry(false);
-    pane.scrollTop = 0;
     ($("history-list").querySelector<HTMLButtonElement>('.history-entry[aria-current=true]') ?? $("search-history")).focus();
   };
   // Narrow windows keep the keyboard-accessible history drawer.
@@ -408,11 +410,11 @@ export function initHome() {
     toggleStar(selected);
   };
   $("recover").onclick = () => {
+    if ($("content").dataset.view !== "home") switchView("home");
     readEntry(true);
     selected = null;
     showRaw = false;
     browse(false);
-    if ($("content").dataset.view !== "home") switchView("home");
     renderLast();
     renderHistory();
     pane.scrollTop = 0;
@@ -501,11 +503,17 @@ export function initHome() {
   $("cancel-recording").onclick = () => run("cancel_dictation");
   $("toggle-btn").onclick = () => run("toggle_recording");
 
-  const confirmClear = () => `Delete ${entries.length} saved dictation${entries.length === 1 ? "" : "s"} from this computer?`;
+  const confirmClear = () => {
+    if (!entries.length) return "Discard the unsaved dictation?";
+    const unsaved = last && !sameAsLatest() ? " and the unsaved dictation" : "";
+    return `Delete ${entries.length} saved dictation${entries.length === 1 ? "" : "s"}${unsaved} from this computer?`;
+  };
   confirmButton($("clear-history-btn"), confirmClear, () => {
     invoke("clear_history")
       .then(() => {
         $<HTMLInputElement>("history-query").value = "";
+        ++resultRequest;
+        entries = [];
         last = selected = null;
         if (starredOnly) switchView("home");
         options().open = false;
@@ -550,13 +558,18 @@ export function initHome() {
     renderHero();
   });
   // A transcript can be ready before the paste attempt finishes.
-  void listen<TranscriptPayload>("result", (e) => {
+  void listen("result", async () => {
+    const request = ++resultRequest;
     ++revision;
-    selected = null;
+    const result = await invoke<TranscriptPayload | null>("get_last_result").catch(() => null);
+    if (request !== resultRequest || !result) return;
+    last = result;
+    selected = sameAsLatest() ? entries[entries.length - 1] : null;
     pane.scrollTop = 0;
     renderHistory();
-    last = e.payload;
+    $("clear-history-btn").hidden = false;
     if (document.getElementById("onboarding")!.classList.contains("hidden")) readEntry(true);
+    else showPracticeResult(result.cleaned);
     showRaw = false;
     renderLast();
   });
@@ -579,7 +592,7 @@ export function initHome() {
     $("workspace-title").textContent = starred ? "Starred" : "Dictation";
     $("list-title").textContent = starred ? "Starred dictations" : "Recent dictations";
     $("view-home").classList.toggle("starred", starred);
-    readEntry(compact.matches && !!(last || selected));
+    readEntry(false);
     search(false);
     refreshAll();
     pane.scrollTop = 0;
