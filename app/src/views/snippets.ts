@@ -16,6 +16,7 @@ function submitButton(): HTMLButtonElement {
 
 function stopEditing() {
   editingTrigger = null;
+  $("snippet-starters").hidden = false;
   $<HTMLFormElement>("snippet-form").reset();
   submitButton().textContent = "Add snippet";
   $("snippet-cancel").classList.add("hidden");
@@ -57,7 +58,9 @@ function renderItem(s: Snippet): HTMLLIElement {
   edit.type = "button";
   edit.textContent = "Edit";
   edit.addEventListener("click", () => {
+    $("snippet-open").setAttribute("aria-expanded", "true");
     editingTrigger = s.trigger;
+    $("snippet-starters").hidden = true;
     $<HTMLInputElement>("snippet-trigger").value = s.trigger;
     $<HTMLTextAreaElement>("snippet-expansion").value = s.expansion;
     submitButton().textContent = "Save snippet";
@@ -103,6 +106,24 @@ async function refresh() {
 }
 
 export function initSnippets() {
+  const trigger = $<HTMLInputElement>("snippet-trigger");
+  const expansion = $<HTMLTextAreaElement>("snippet-expansion");
+  const starters = $("snippet-starters");
+  const syncStarters = () => {
+    starters.hidden = editingTrigger !== null || !!(trigger.value || expansion.value);
+  };
+  $("snippet-form").addEventListener("input", syncStarters);
+  starters.querySelectorAll<HTMLButtonElement>("button").forEach((button) => {
+    button.addEventListener("click", () => {
+      if (editingTrigger !== null || trigger.value || expansion.value) return;
+      trigger.value = button.dataset.trigger!;
+      expansion.value = button.dataset.text!;
+      $("snippet-cancel").classList.remove("hidden");
+      syncStarters();
+      expansion.focus();
+      expansion.setSelectionRange(expansion.value.length, expansion.value.length);
+    });
+  });
   $("snippet-cancel").addEventListener("click", () => {
     stopEditing();
     msg("");

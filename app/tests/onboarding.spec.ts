@@ -34,7 +34,7 @@ test("macOS explains the first microphone request before dictation", async ({ pa
 test("happy path: welcome → permissions → download → try it → finish", async ({ page }) => {
   await open(page);
   await expect(panel(page).locator(".onb-title")).toHaveText("Speak softly. Send it clean.");
-  await expect(panel(page).locator(".onb-art .purl-orb")).toHaveAttribute("data-state", "idle");
+  await expect(panel(page).locator(".onb-art .rail-lockup")).toHaveText("Purl");
   await expect(primary(page)).toHaveText("Set up Purl");
   await primary(page).click();
 
@@ -59,7 +59,7 @@ test("happy path: welcome → permissions → download → try it → finish", a
   await primary(page).click();
 
   await expect(panel(page)).toHaveAttribute("data-step", "try");
-  await expect(panel(page)).toContainText("Hold ⌘⇧Space and say something. Let go to paste.");
+  await expect(panel(page)).toContainText("Hold ⌘⇧Space and say something. Let go to see your words here.");
   await page.evaluate(() => window.__purlMock!.dictate("Testing Purl, one two three."));
   await expect(panel(page).locator(".onb-try")).toHaveValue("Testing Purl, one two three.");
   await primary(page).click(); // Finish
@@ -149,18 +149,18 @@ test("Windows: no Accessibility row or field-reading text, Ctrl hotkey, nothing 
   await primary(page).click();
   await expect(panel(page).locator(".model-card")).toHaveAttribute("data-state", "ready");
   await primary(page).click();
-  await expect(panel(page)).toContainText("Hold Ctrl+Shift+Space and say something. Let go to paste.");
+  await expect(panel(page)).toContainText("Hold Ctrl+Shift+Space and say something. Let go to see your words here.");
   await primary(page).click(); // Finish
   await expect(panel(page)).toBeHidden();
   expect(await lastSaved(page)).toMatchObject({ onboarding_complete: true, field_reading_disclosed: false });
 });
 
-test("reduced motion: the welcome orb is still", async ({ page }) => {
+test("reduced motion: the welcome landscape is still", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await open(page);
-  const orb = panel(page).locator(".onb-art .purl-orb");
-  await expect(orb).toHaveAttribute("data-state", "idle");
-  const running = await orb.evaluate((el) =>
+  const art = panel(page).locator(".onb-art .rail-lockup");
+  await expect(art).toHaveText("Purl");
+  const running = await art.evaluate((el) =>
     [el, ...el.querySelectorAll("*")].filter((n) => getComputedStyle(n).animationName !== "none").length,
   );
   expect(running).toBe(0);
@@ -199,4 +199,37 @@ test("Set up later closes setup and offers Smart cleanup; dismiss sticks", async
   await expect(panel(page)).toBeHidden();
   await expect(page.locator("#history-empty")).toBeVisible();
   await expect(page.locator("#smart-offer")).toHaveCount(0);
+});
+
+test("setup can be replayed without stale listeners or an interactive background", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await open(page, "&models=ready");
+  await expect(page.locator(".shell")).toHaveAttribute("inert", "");
+  await panel(page).locator(".example-next").click();
+  await expect(panel(page)).toContainText("The draft is ready.");
+  await toModelStep(page);
+  await primary(page).click();
+  await primary(page).click();
+  await expect(page.locator(".shell")).not.toHaveAttribute("inert", "");
+  await page.locator('[data-view="settings"].nav-btn').click();
+  await page.locator("[data-section=about]").first().click();
+  await page.locator("#replay-tour").click();
+  await expect(panel(page)).toHaveAttribute("data-step", "welcome");
+  expect(errors).toEqual([]);
+});
+
+test("permission guidance keeps focus in view when both permissions are denied", async ({ page }) => {
+  for (const [width, height] of [[900,610],[450,320],[320,640]]) {
+    await page.setViewportSize({ width, height });
+    await open(page, "&mic=denied&ax=denied");
+    await primary(page).click();
+    await expect(panel(page).locator(".onb-note")).toBeVisible();
+    await expect(panel(page).locator(".onb-title")).toBeFocused();
+    await expect(panel(page).locator(".onb-title")).toBeInViewport({ ratio: 1 });
+    if (width === 900) {
+      await expect(primary(page)).toBeInViewport({ ratio: 1 });
+      await expect(panel(page).getByRole("button", {name:"Set up later"})).toBeInViewport({ ratio: 1 });
+    }
+  }
 });

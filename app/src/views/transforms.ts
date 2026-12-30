@@ -1,5 +1,6 @@
+import { renderShortcut } from "../components/shortcut";
 import { invoke } from "@tauri-apps/api/core";
-import { onViewShow, prettyHotkey } from "../main";
+import { onViewShow } from "../main";
 import { createHotkeyRecorder } from "./hotkey-recorder";
 import { celebrate } from "../celebrate";
 import type { ModelView } from "../types";
@@ -191,12 +192,10 @@ function buildEditor(t: Transform, isNew: boolean): HTMLElement {
 function buildCard(t: Transform): HTMLElement {
   const card = document.createElement("div");
   card.className = "transform-card";
-  card.tabIndex = 0;
-  card.setAttribute("role", "button");
 
-  const chip = document.createElement("kbd");
+  const chip = document.createElement("span");
   chip.className = "transform-chip";
-  chip.textContent = t.hotkey ? prettyHotkey(t.hotkey) : "No hotkey";
+  renderShortcut(chip, t.hotkey, "No hotkey");
 
   const name = document.createElement("span");
   name.className = "card-title";
@@ -212,6 +211,8 @@ function buildCard(t: Transform): HTMLElement {
     card.classList.add("editing");
     card.append(buildEditor(t, false));
   } else {
+    card.tabIndex = 0;
+    card.setAttribute("role", "button");
     const open = () => {
       editingId = t.id;
       render();
@@ -230,8 +231,6 @@ function buildCard(t: Transform): HTMLElement {
 function buildCreateCard(): HTMLElement {
   const card = document.createElement("div");
   card.className = "transform-card transform-create";
-  card.tabIndex = 0;
-  card.setAttribute("role", "button");
 
   if (editingId === "new") {
     card.classList.add("editing");
@@ -263,6 +262,8 @@ function buildCreateCard(): HTMLElement {
     sub.className = "card-sub";
     sub.textContent = "Describe any rewrite and Purl applies it";
     card.append(plus, title, sub);
+    card.tabIndex = 0;
+    card.setAttribute("role", "button");
     const open = () => {
       editingId = "new";
       render();
@@ -291,6 +292,7 @@ function render() {
     list.append(error);
   } else {
     list.replaceChildren(...transforms.map(buildCard), buildCreateCard());
+    list.querySelector<HTMLInputElement>(".editing input")?.focus();
   }
   $("transforms-empty").classList.toggle("hidden", loadError !== null || transforms.length > 0);
   $<HTMLButtonElement>("transforms-reset").hidden = loadError !== null;

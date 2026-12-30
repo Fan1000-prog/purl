@@ -163,7 +163,12 @@ async function refreshModels() {
 
 function bindSelect(id: string, key: "inject_mode" | "structure_mode") {
   const el = $<HTMLSelectElement>(id);
-  el.addEventListener("change", () => void save({ [key]: el.value } as Partial<Settings>));
+  el.addEventListener("change", async () => {
+    if (!await save({ [key]: el.value } as Partial<Settings>)) {
+      el.value = getSettings()?.[key] ?? el.value;
+    }
+    if (key === "inject_mode") document.dispatchEvent(new Event("delivery-mode-changed"));
+  });
 }
 
 function bindToggle(id: string, key: "command_detection" | "learn_corrections") {

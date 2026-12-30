@@ -12,11 +12,17 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf
 
 // [text token, background token, where it's used]
 const PAIRS = [
+  ["library-text", "library", "history and recorder"],
+  ["library-text", "library-active", "selected entry"],
+  ["library-muted", "library-active", "time and navigation"],
+  ["signal-ink", "library-active", "active indicator"],
+  ["library", "finish", "finish key"],
   ["text", "bg", "body copy, list rows inside panels"],
   ["text", "surface", "panels, cards, inputs, kbd, toasts"],
   ["muted", "bg", "nav, ledes, empty states, segmented options"],
   ["muted", "surface", "help text, meta rows, stat labels, eyebrows, quiet buttons"],
   ["accent", "bg", "links"],
+  ["focus", "surface", "latest dictation icon"],
   ["accent", "surface", "Ready / Allowed status, transform plus"],
   ["accent-ink", "accent", "primary buttons, selected segment, switch knob"],
   ["warn-text", "bg", "pipeline errors on Home"],
@@ -38,10 +44,10 @@ const GRAPHICS = [
 // itself is the brand component, checked by the brand's own contrast test.
 const OVERLAY_PAIRS = [
   ["text", "surface", "cancel button"],
-  ["night", "signal", "confirm button"],
+  ["night", "text", "confirm button"],
 ];
 
-const STYLESHEETS = ["src/styles/tokens.css", "src/styles/base.css", "src/styles/onboarding.css", "src/styles.css", "overlay.html"];
+const STYLESHEETS = ["src/styles/tokens.css", "src/styles/base.css", "src/styles/shortcut.css", "src/styles/onboarding.css", "src/styles.css", "src/styles/cadence.css", "src/styles/overlay.css"];
 
 const brand = read("src/brand/tokens.css");
 const app = read("src/styles/tokens.css");
@@ -60,7 +66,7 @@ let failures = 0;
 let checks = 0;
 
 const LIGHT = '.theme-light,\n[data-theme="light"]';
-const raw = declarations(brand, ":root {");
+const raw = { ...declarations(brand, ":root {"), ...declarations(app, ":root {") };
 const themes = {
   dark: { ...raw, ...declarations(brand, ":root,\n.theme-dark"), ...declarations(app, ":root,\n.theme-dark") },
   light: { ...raw, ...declarations(brand, LIGHT), ...declarations(app, LIGHT) },

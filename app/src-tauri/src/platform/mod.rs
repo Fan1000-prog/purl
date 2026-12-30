@@ -149,20 +149,16 @@ pub fn injector() -> &'static dyn TextInjector {
     &windows::WindowsInjector
 }
 
+/// Only the captured editor can supply correction text. Never resolve the
+/// current field again between the focus check and the actual read.
 #[cfg(target_os = "macos")]
-pub fn focus_reader() -> Box<dyn FocusReader> {
-    Box::new(crate::ax_read::SystemReader)
+pub fn focus_reader(target: &Destination) -> Option<&dyn FocusReader> {
+    target.as_ref().map(|(_, field)| field as &dyn FocusReader)
 }
 
-#[cfg(not(target_os = "macos"))]
-pub fn focus_reader() -> Box<dyn FocusReader> {
-    struct NoReader;
-    impl FocusReader for NoReader {
-        fn read(&self) -> Option<Snapshot> {
-            None
-        }
-    }
-    Box::new(NoReader)
+#[cfg(windows)]
+pub fn focus_reader(_target: &Destination) -> Option<&dyn FocusReader> {
+    None
 }
 
 /// Keep a window out of the app switcher. Windows needs the tool-window
@@ -191,6 +187,44 @@ pub fn sidecar_path(resource_dir: &Path, name: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Do not inspect the web view before capturing the destination: that
+    /// would prime WebKit's lazy accessibility bridge and hide the failure.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "opens a temporary web editor and requires Accessibility"]
+    fn cold_web_editor_keeps_the_same_field_only() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::process::{Command, Stdio};
+        use std::time::Duration;
+
+        let dir = tempfile::tempdir().unwrap();
+        let fixture = dir.path().join("editor");
+        assert!(Command::new("swiftc")
+            .args(["tests/fixtures/focus.swift", "-o"])
+            .arg(&fixture)
+            .status()
+            .unwrap()
+            .success());
+        let mut editor = Command::new(fixture)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut lines = BufReader::new(editor.stdout.take().unwrap()).lines();
+        assert_eq!(lines.next().unwrap().unwrap(), "first");
+        std::thread::sleep(Duration::from_millis(400));
+        let target = foreground_target();
+        assert_eq!(target.as_ref().map(|t| t.0), Some(u64::from(editor.id())));
+        crate::inject::check_target(&target).unwrap();
+        let reader = focus_reader(&target).unwrap();
+        assert_eq!(reader.read().unwrap().value, "One");
+        writeln!(editor.stdin.as_mut().unwrap(), "next").unwrap();
+        assert_eq!(lines.next().unwrap().unwrap(), "second");
+        std::thread::sleep(Duration::from_millis(120));
+        assert!(crate::inject::check_target(&target).is_err());
+        assert!(editor.wait().unwrap().success());
+    }
 
     #[test]
     fn only_known_external_targets_can_receive_input() {

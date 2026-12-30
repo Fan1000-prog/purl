@@ -17,6 +17,8 @@ jobs:
         working-directory: app/src-tauri
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
         with:
           components: rustfmt, clippy
@@ -45,7 +47,7 @@ jobs:
           foreach ($dir in @("target/debug", "target/debug/build")) {
             New-Item -ItemType Directory -Force -Path "$dir/examples", "$dir/deps" | Out-Null
           }
-      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo clippy --locked --all-targets -- -D warnings
       # Unit tests and everything under tests/ (integration tests).
       # The system DLL takes precedence over PATH. Keep the verified runtime
       # beside the test binaries even when Cargo separates build outputs.
@@ -53,7 +55,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $artifacts = cargo test --no-run --message-format=json-render-diagnostics
+          $artifacts = cargo test --locked --no-run --message-format=json-render-diagnostics
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $dirs = $artifacts | ConvertFrom-Json |
             Where-Object { $_.profile.test -and $_.executable } |
@@ -64,7 +66,7 @@ jobs:
             Write-Host "Staging ONNX Runtime in $dir"
             Copy-Item -Path "$env:ORT_LIB_LOCATION/*.dll" -Destination $dir -Force
           }
-      - run: cargo test
+      - run: cargo test --locked
       # Opt in via the PR description before pushing. Use the app's downloader
       # so the same registry hashes and model layout apply in tests.
       - name: Transcribe recorded speech with Parakeet
@@ -91,7 +93,9 @@ jobs:
       run:
         working-directory: app
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22

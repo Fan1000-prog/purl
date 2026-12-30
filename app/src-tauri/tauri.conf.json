@@ -59,7 +59,11 @@
       }
     },
     "resources": {
-      "vendor/llama/": "llama/"
+      "vendor/llama/": "llama/",
+      "../src/folio/OFL-Newsreader.txt": "licenses/OFL-Newsreader.txt",
+      "../src/folio/OFL-Inter.txt": "licenses/OFL-Inter.txt",
+      "../src/brand/fonts/OFL-Geist.txt": "licenses/OFL-Geist.txt",
+      "../src/brand/fonts/OFL-InstrumentSerif.txt": "licenses/OFL-InstrumentSerif.txt"
     },
     "macOS": {
       "signingIdentity": "Purl Self-Signed",

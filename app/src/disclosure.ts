@@ -14,18 +14,16 @@ export const FIELD_READING_WINDOW = `for ${UP_TO} after pasting ${SOONER}`;
 
 /** Settings → Learn corrections help text. */
 export const LEARN_CORRECTIONS_HELP =
-  `After pasting, Purl reads that text field for ${UP_TO} ${SOONER} to notice words you fix by hand. ` +
-  "Only the fixed word and its neighbours are kept, on this Mac. Password fields are never read.";
+  `When enabled, Purl reads the pasted field ${FIELD_READING_WINDOW}. ` +
+  "Corrections and nearby words stay on this Mac. Purl skips fields marked as passwords.";
 
-/** The what's-new card's learning paragraph: a bold lead, then the body. */
 export const WHATS_NEW_LEARNING = {
-  lead: "Purl learns from you.",
+  lead: "Learn corrections is optional.",
   body:
-    " Fix a misheard word right after dictating and it spells it your way next time. " +
-    `To notice the fix, Purl reads the text field it pasted into ${FIELD_READING_WINDOW}. ` +
-    "Password fields are never read, and you can turn this off in Settings.",
+    ` When enabled, Purl reads the pasted field ${FIELD_READING_WINDOW} to notice your edits. ` +
+    "Review your choice in Settings → Learn corrections.",
 };
 
 export const FIELD_READING_DISCLOSURE =
-  `It also lets Purl read that text field ${FIELD_READING_WINDOW}, to learn words you fix by hand. ` +
-  "Password fields are never read, and you can turn this off in Settings.";
+  `If you enable Learn corrections in Settings, Purl can read that text field ${FIELD_READING_WINDOW}. ` +
+  "Purl skips fields marked as passwords.";

@@ -146,10 +146,27 @@ fn try_begin_session(busy: &Arc<AtomicBool>) -> Option<SessionGuard> {
         .map(|_| SessionGuard(busy.clone()))
 }
 
+struct DataFolder(PathBuf);
+
 fn app_support_dir(app: &AppHandle) -> PathBuf {
-    app.path()
-        .app_data_dir()
-        .unwrap_or_else(|_| PathBuf::from("/tmp"))
+    app.state::<DataFolder>().0.clone()
+}
+
+/// Never redirect history, models or settings to a shared temporary folder.
+fn prepare_data_folder(path: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if !path.symlink_metadata()?.is_dir() {
+            return Err(std::io::Error::other(
+                "Expected a private app data directory",
+            ));
+        }
+        let dir = std::fs::File::open(path)?;
+        dir.set_permissions(std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
 }
 
 fn dictionary_path(app: &AppHandle) -> PathBuf {
@@ -423,14 +440,18 @@ impl WatchHost for AppWatchHost {
         // One toast per watch: the first commit. Later refinements of the
         // same edit replace the stored rules silently.
         if stored && retract.is_empty() {
-            let _ = self.app.emit("correction-learned", &learn[0].to);
+            let _ = self.app.emit("correction-learned", ());
         }
     }
     fn log(&self, line: &str) {
         log_line(&self.app, line);
     }
     fn target_focused(&self) -> bool {
-        inject::check_target(&self.target).is_ok()
+        let state = self.app.state::<AppState>();
+        let settings = state.settings.lock().unwrap();
+        let enabled = settings.learn_corrections && settings.inject_mode == InjectMode::Paste;
+        drop(settings);
+        enabled && inject::check_target(&self.target).is_ok()
     }
     fn is_current(&self) -> bool {
         self.app
@@ -461,6 +482,8 @@ fn run_correction_watch(
     pasted: &str,
     host: &dyn WatchHost,
 ) -> &'static str {
+    // Slow Accessibility calls also count against the disclosed window.
+    let deadline = std::time::Instant::now() + WATCH_POLL * WATCH_MAX_POLLS as u32;
     // Let the target app finish applying the paste before reading it.
     host.wait(WATCH_POLL);
     if !host.is_current() {
@@ -468,7 +491,7 @@ fn run_correction_watch(
     }
     host.indicator(true);
 
-    let outcome = watch_span(reader, pasted, host);
+    let outcome = watch_span(reader, pasted, host, deadline);
     if host.is_current() {
         host.indicator(false);
     }
@@ -479,11 +502,15 @@ fn watch_span(
     reader: &dyn platform::FocusReader,
     pasted: &str,
     host: &dyn WatchHost,
+    deadline: std::time::Instant,
 ) -> &'static str {
     // Every exit reason is a fixed string; the single "watch ended" line the
     // caller writes carries it, so nothing here needs its own log call.
     if !host.target_focused() {
         return "focus changed";
+    }
+    if !host.is_current() || std::time::Instant::now() >= deadline {
+        return "watch ended";
     }
     let Some(first) = reader.read() else {
         // The one place worth a log line of its own: this is where the feature
@@ -529,6 +556,9 @@ fn watch_span(
         if !host.target_focused() {
             return "focus changed";
         }
+        if !host.is_current() || std::time::Instant::now() >= deadline {
+            return "watch ended";
+        }
         let Some(now) = reader.read() else {
             return "field became unreadable";
         };
@@ -536,6 +566,9 @@ fn watch_span(
             corrections::Step::Continue => continue,
             corrections::Step::Abandon(why) => return why,
             corrections::Step::Learned(cs) => {
+                if !host.is_current() {
+                    return "superseded";
+                }
                 host.relearn(&committed, &cs);
                 committed = cs;
                 since_commit = 0;
@@ -547,6 +580,13 @@ fn watch_span(
     } else {
         "learned"
     }
+}
+
+fn stop_correction_watch(app: &AppHandle) {
+    app.state::<AppState>()
+        .correction_watch_gen
+        .fetch_add(1, Ordering::SeqCst);
+    let _ = app.emit("watching-edits", false);
 }
 
 /// Watch the field we just pasted into for a hand-made word correction.
@@ -568,8 +608,10 @@ fn spawn_correction_watch(app: AppHandle, pasted: String, target: platform::Dest
 
     std::thread::spawn(move || {
         let host = AppWatchHost { app, gen, target };
-        let reader = platform::focus_reader();
-        let outcome = run_correction_watch(reader.as_ref(), &pasted, &host);
+        let Some(reader) = platform::focus_reader(&host.target) else {
+            return;
+        };
+        let outcome = run_correction_watch(reader, &pasted, &host);
         host.log(&format!("learning: watch ended ({outcome})"));
     });
 }
@@ -701,11 +743,12 @@ fn start_dictation(app: &AppHandle) {
             return;
         }
     }
+    stop_correction_watch(app);
     let clipboard_only = matches!(
         state.settings.lock().unwrap().inject_mode,
         InjectMode::ClipboardOnly
     );
-    let target = if clipboard_only {
+    let target = if clipboard_only || !platform::injector().can_inject().can_paste() {
         None
     } else {
         platform::foreground_target()
@@ -859,7 +902,7 @@ fn run_transform(app: &AppHandle, t: transforms::Transform) {
                 let _ = app.emit("transform-result", &t.name);
             }
             Err(e) => {
-                log_line(&app, &format!("transform '{}' ERROR: {e}", t.name));
+                log_line(&app, "transform failed");
                 notify(&app, &e);
             }
         }
@@ -915,13 +958,7 @@ fn run_transform_pipeline(
 
     log_line(
         app,
-        &format!(
-            "transform '{}' done in {}ms ({} -> {} chars)",
-            t.name,
-            t0.elapsed().as_millis(),
-            text.len(),
-            out.len()
-        ),
+        &format!("transform done in {}ms", t0.elapsed().as_millis()),
     );
     Ok(())
 }
@@ -1085,12 +1122,13 @@ fn run_pipeline(
     let paste_trust = platform::injector().can_inject();
 
     let target_changed = inject::check_target(&target).is_err();
+    let captured = target.is_some();
 
     log_line(
         app,
         &format!(
             "pipeline done: transcribe={transcribe_ms}ms cleanup={cleanup_ms}ms used_llm={} \
-             inject_mode={:?} target_changed={target_changed} paste_trust={:?}",
+             inject_mode={:?} captured={captured} target_changed={target_changed} paste_trust={:?}",
             cleaned.used_llm, settings.inject_mode, paste_trust
         ),
     );
@@ -1108,6 +1146,8 @@ fn run_pipeline(
             }
         } else if !paste_trust.can_paste() {
             "Grant Accessibility permission to auto-paste."
+        } else if !captured {
+            "Click in the text field before starting dictation."
         } else {
             "Purl could not verify the original text field."
         };
@@ -1206,7 +1246,12 @@ fn save_settings(app: AppHandle, new_settings: Settings) -> Result<(), String> {
     let new_hotkey = new_settings.hotkey.clone();
     let smart_model = new_settings.smart_model.clone();
     let smart_on = new_settings.cleanup_mode == CleanupMode::Smart;
+    let stop_learning =
+        !new_settings.learn_corrections || new_settings.inject_mode == InjectMode::ClipboardOnly;
     *state.settings.lock().unwrap() = new_settings;
+    if stop_learning {
+        stop_correction_watch(&app);
+    }
     // A different Smart model replaces the running server.
     if let Some(path) = engine::llm::model_path(&app_support_dir(&app), &smart_model) {
         if let Some(engine) = state.llm.get() {
@@ -1435,12 +1480,19 @@ fn get_status(app: AppHandle, state: tauri::State<AppState>) -> StatusPayload {
     } else {
         "idle"
     };
-    status_payload_for(
-        stt_status(&app),
-        platform::injector().can_inject(),
-        &settings.hotkey,
-        app_state,
-    )
+    let trust = platform::injector().can_inject();
+    #[cfg(target_os = "macos")]
+    {
+        // Check from the running app. A CLI smoke test can inherit a different
+        // Accessibility grant from the terminal that launched it.
+        static LAST_TRUST: Mutex<Option<platform::Trust>> = Mutex::new(None);
+        let mut last = LAST_TRUST.lock().unwrap();
+        if *last != Some(trust) {
+            *last = Some(trust);
+            log_line(&app, &format!("app: paste permission {trust:?}"));
+        }
+    }
+    status_payload_for(stt_status(&app), trust, &settings.hotkey, app_state)
 }
 
 /// Microphone permission: `granted`, `denied`, or `not_required` (macOS
@@ -1498,7 +1550,13 @@ fn get_history(app: AppHandle) -> Vec<history::HistoryEntry> {
 
 #[tauri::command]
 fn clear_history(app: AppHandle) -> Result<(), String> {
-    history::clear(&app_support_dir(&app).join("history.jsonl")).map_err(|e| e.to_string())
+    let state = app.state::<AppState>();
+    let _guard = try_begin_session(&state.processing)
+        .ok_or("Finish processing the current dictation before clearing history.")?;
+    history::clear(&app_support_dir(&app).join("history.jsonl")).map_err(|e| e.to_string())?;
+    stop_correction_watch(&app);
+    *state.last_result.lock().unwrap() = None;
+    Ok(())
 }
 
 #[tauri::command]
@@ -1548,6 +1606,7 @@ fn delete_learned_rule(
 
 #[tauri::command]
 fn clear_learned_rules(app: AppHandle) -> Result<(), String> {
+    stop_correction_watch(&app);
     learned::clear(&learned_path(&app)).map_err(|e| e.to_string())
 }
 
@@ -1828,6 +1887,40 @@ fn start_stt(app: &AppHandle) {
     });
 }
 
+// Plugin permissions are scoped separately in capabilities/. Keep the
+// floating recorder out of history, settings and model-management commands.
+fn command_allowed(label: &str, command: &str) -> bool {
+    match label {
+        "main" => command != "set_overlay_hit_rect",
+        "overlay" => matches!(
+            command,
+            "get_status"
+                | "engine_status"
+                | "models_status"
+                | "toggle_recording"
+                | "cancel_dictation"
+                | "set_overlay_hit_rect"
+        ),
+        _ => false,
+    }
+}
+
+fn scoped_commands(
+    dispatch: impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool,
+) -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool {
+    move |invoke| {
+        if command_allowed(
+            invoke.message.webview_ref().label(),
+            invoke.message.command(),
+        ) {
+            dispatch(invoke)
+        } else {
+            invoke.resolver.reject("Command unavailable in this window");
+            true
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -1841,7 +1934,7 @@ pub fn run() {
                 .build(),
         )
         .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(scoped_commands(tauri::generate_handler![
             get_settings,
             save_settings,
             set_hotkey,
@@ -1872,8 +1965,11 @@ pub fn run() {
             cancel_download,
             delete_model,
             engine_status
-        ])
+        ]))
         .setup(|app| {
+            let dir = app.path().app_data_dir()?;
+            prepare_data_folder(&dir)?;
+            app.manage(DataFolder(dir));
             // Load persisted settings before anything uses them.
             let settings_path = app_support_dir(app.handle()).join("settings.json");
             let loaded = Settings::load(&settings_path);
@@ -1904,7 +2000,7 @@ pub fn run() {
             let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&toggle_item, &show_item, &quit_item])?;
             TrayIconBuilder::with_id("main")
-                // Bead-only mark: the full icon's sound arc blurs at menu-bar size.
+                // Cadence mark at menu-bar size.
                 .icon(tauri::include_image!("icons/tray.png"))
                 .menu(&menu)
                 .on_menu_event(|app, event| match event.id.as_ref() {
@@ -2197,13 +2293,8 @@ mod learning_wiring_tests {
     }
 
     #[test]
-    fn disabling_the_setting_yields_no_rules_to_apply() {
-        let settings = crate::settings::Settings::default();
-        assert_eq!(
-            settings.learn_corrections,
-            crate::platform::LEARNING_SUPPORTED,
-            "learning is on by default wherever it is supported"
-        );
+    fn new_profiles_do_not_watch_text_fields() {
+        assert!(!crate::settings::Settings::default().learn_corrections);
     }
 
     /// Pins the stage order in `run_pipeline`: learned rules run *before*
@@ -2336,6 +2427,14 @@ mod correction_watch_tests {
     }
 
     const NEVER_STALE: usize = usize::MAX;
+
+    #[test]
+    fn a_slow_focus_check_cannot_extend_the_read_window() {
+        let reader = FakeReader::new(vec![Some(snap("example"))]);
+        let host = FakeHost::new(NEVER_STALE);
+        crate::watch_span(&reader, "example", &host, std::time::Instant::now());
+        assert_eq!(reader.reads.get(), 0);
+    }
 
     #[test]
     fn an_unreadable_field_lights_the_dot_and_clears_it() {
@@ -2622,5 +2721,42 @@ mod platform_wiring_tests {
         assert_eq!(s.learning_supported, platform::LEARNING_SUPPORTED);
         let json = serde_json::to_value(&s).unwrap();
         assert_eq!(json["paste_trust"], "denied");
+    }
+}
+
+#[cfg(test)]
+mod privacy_tests {
+    use super::*;
+
+    #[test]
+    fn floating_window_has_only_recording_controls() {
+        for cmd in [
+            "get_history",
+            "get_last_result",
+            "save_settings",
+            "get_learned_rules",
+            "delete_model",
+            "save_transforms",
+        ] {
+            assert!(command_allowed("main", cmd));
+            assert!(!command_allowed("overlay", cmd));
+        }
+        assert!(command_allowed("overlay", "toggle_recording"));
+        assert!(command_allowed("overlay", "set_overlay_hit_rect"));
+        assert!(!command_allowed("main", "set_overlay_hit_rect"));
+        assert!(!command_allowed("unknown", "toggle_recording"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn owner_only_storage_does_not_follow_a_link() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("profile");
+        prepare_data_folder(&path).unwrap();
+        assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o700);
+        let link = temp.path().join("link");
+        symlink(&path, &link).unwrap();
+        assert!(prepare_data_folder(&link).is_err());
     }
 }

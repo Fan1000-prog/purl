@@ -55,6 +55,12 @@ pub fn append(path: &Path, entry: &HistoryEntry) -> std::io::Result<()> {
 }
 
 pub fn clear(path: &Path) -> std::io::Result<()> {
+    // An interrupted rewrite may have left a second copy of the entries.
+    remove_if_present(&path.with_extension("jsonl.tmp"))?;
+    remove_if_present(path)
+}
+
+fn remove_if_present(path: &Path) -> std::io::Result<()> {
     match std::fs::remove_file(path) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),
@@ -64,6 +70,16 @@ pub fn clear(path: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clearing_also_removes_an_interrupted_rewrite() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("history.jsonl");
+        let temp = path.with_extension("jsonl.tmp");
+        std::fs::write(&temp, "unfinished").unwrap();
+        clear(&path).unwrap();
+        assert!(!temp.exists());
+    }
 
     fn entry(n: u64) -> HistoryEntry {
         HistoryEntry {

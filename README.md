@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="app/src/brand/logo/purl-app-icon-macos-deep.svg" width="96" height="96" alt="Purl app icon">
+  <img src="app/src-tauri/icons/source/purl-icon-macos.png" width="96" height="96" alt="Purl app icon">
 </p>
 
 <h1 align="center">Purl</h1>
@@ -9,60 +9,71 @@
 <p align="center">
   <a href="https://github.com/Fan1000-prog/purl/actions/workflows/ci.yml"><img src="https://github.com/Fan1000-prog/purl/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-3F6B4B" alt="MIT licence"></a>
-  <a href="https://github.com/Fan1000-prog/purl/releases/latest"><img src="https://img.shields.io/github/v/release/Fan1000-prog/purl" alt="Latest release"></a>
 </p>
 
-Purl is a free, open-source dictation app for macOS and Windows. Hold a
-hotkey, talk, and let go. Purl turns your speech into text on your own
-computer, tidies it up, and pastes it where your cursor is: Gmail, Google
-Chat, VS Code, or any text box. No account, no API keys, and your audio
-never leaves your computer.
+Purl is a free, open-source dictation app for Apple Silicon Macs and Windows
+x64. Click in a text field, hold **⌘⇧Space** on Mac or **Ctrl+Shift+Space**
+on Windows, speak and release. Speech recognition and cleanup run on your
+computer. You can also choose to copy the result and paste it yourself.
+
+![Purl’s Dictation screen with a recording shortcut and two sample entries](docs/images/dictation.png)
+
+The **Cadence** redesign brings setup, dictation and writing tools into one
+window. Search your last 50 dictations, star entries, compare the original
+with the cleaned text, or open **Insights** to see your week. The compact
+recorder stays near the bottom of the screen while you work in another app.
+
+[First run and shortcuts](docs/GUIDE.md) · [What stays on your device](docs/PRIVACY.md) · [Security](SECURITY.md)
 
 ## Install
 
-Purl runs on **macOS with Apple Silicon** (M1 or newer) and **Windows 10/11
-x64**. Intel Macs aren't supported yet.
+This page describes the source tree. Check [GitHub Releases](https://github.com/Fan1000-prog/purl/releases)
+for published builds and their release notes. If there is no release with
+these changes, build from the reviewed source below. There is no Intel Mac
+build. Windows testing covers automated checks, with hands-on dictation
+on real hardware still outstanding.
 
-The installers are not signed by Apple or Microsoft yet, so both systems
-warn you the first time you open Purl. The steps below get you past that
-(they're also in [docs/RELEASING.md](docs/RELEASING.md#first-open-macos-and-windows)).
+The release process uses a self-signed Mac certificate and an unsigned
+Windows installer. Neither establishes a verified publisher with the OS.
+Check the source and release information before opening a download. If you
+cannot verify it or your security software flags it, stop.
 
-### macOS (Apple Silicon)
+### Build from source
 
-1. Download [`Purl_aarch64.dmg`](https://github.com/Fan1000-prog/purl/releases/latest/download/Purl_aarch64.dmg).
-2. Open it and drag **Purl** to **Applications**.
-3. Open Purl the first time:
-   - **macOS 14:** in Applications, right-click Purl → **Open**, then
-     **Open** again.
-   - **macOS 15 and later:** right-click → Open no longer works. Open Purl
-     once and close the warning. Then go to **System Settings → Privacy &
-     Security**, scroll down to the message about Purl, click **Open
-     Anyway** and confirm with your password.
-4. Follow the setup. It asks for **Microphone** (to hear you) and
-   **Accessibility** (to paste for you), then downloads the speech model
-   (about 670 MB, once).
+Install Git, Node.js 22 or 24, stable Rust and the
+[Tauri desktop prerequisites](https://v2.tauri.app/start/prerequisites/)
+for your platform. From the repository root, run these commands in a
+POSIX shell or PowerShell. Use the checked-out revision you reviewed.
 
-### Windows (x64)
+```sh
+cd app
+npm ci
+npm run tauri build -- --no-bundle -- --locked
+```
 
-1. Download [`Purl_x64-setup.exe`](https://github.com/Fan1000-prog/purl/releases/latest/download/Purl_x64-setup.exe).
-2. Run it. On the blue "Windows protected your PC" screen, click **More
-   info → Run anyway**. It installs for your user only; no admin needed.
-3. Follow the setup. It downloads the speech model (about 670 MB, once).
+This builds the executable under `app/src-tauri/target/release/` without
+release keys. For a **local macOS app bundle** including the Smart cleanup
+helper, use this command from `app/` instead of the last line.
 
-> **Windows is untested on real hardware.** Purl builds, installs, starts
-> and uninstalls on Windows in CI, but nobody has dictated with it on a real
-> Windows PC yet. If you try it, please
-> [open an issue](https://github.com/Fan1000-prog/purl/issues) and say how
-> it went.
+```sh
+npm run tauri build -- --bundles app --config '{"bundle":{"createUpdaterArtifacts":false,"macOS":{"signingIdentity":"-"}}}' -- --locked
+```
 
-After the first open, both systems remember your choice. Updates install
-from inside the app.
+The result is `src-tauri/target/release/bundle/macos/Purl.app`. Move the app
+to Applications before granting permissions. A local ad-hoc build can
+require new Accessibility approval after rebuilding. See the
+[permission guide](docs/GUIDE.md#paste-or-copy).
+
+Builds fetch dependencies and a [pinned llama.cpp archive](scripts/fetch-llama.mjs).
+The Windows release uses a [verified ONNX Runtime](.github/actions/onnxruntime-windows/action.yml)
+and packages the helper and DLLs with the app. A bare executable alone
+may lack those resources.
 
 ## Quick guide
 
 | Do this | To |
 |---|---|
-| Hold **⌘⇧Space** (Mac) or **Ctrl+Shift+Space** (Windows), talk, let go | Dictate. The text is pasted at your cursor. |
+| Hold **⌘⇧Space** (Mac) or **Ctrl+Shift+Space** (Windows), talk, let go | Dictate into the focused editor. Keep it focused until processing finishes. |
 | Say "new line", "new paragraph" or "press enter" on its own | Move the cursor instead of typing the words |
 | Pick **Off**, **Fast** or **Smart** in Settings → Cleanup | Choose how much tidying happens |
 | Add names to **Dictionary** | Spell names and jargon your way |
@@ -79,27 +90,27 @@ Cleanup modes:
   (Qwen3.5 2B, about 1.4 GB download). If it's slow or gives something odd
   back, Purl pastes the Fast result instead.
 
-The full guide is in [docs/GUIDE.md](docs/GUIDE.md).
+**Paste requested** means Purl sent input. Check the destination before
+trying again. **Copied** means you can paste manually with ⌘V or Ctrl+V.
+If the clipboard changes during delivery, look in **Dictation** for the
+latest result. [More about delivery and recovery](docs/GUIDE.md#paste-or-copy).
+
+**Subscription** previews a possible Plus plan. Local dictation and writing
+tools are free. There is no purchase, account or sync service in this build.
 
 ## Privacy
 
-Speech-to-text and cleanup run on your computer. Purl goes online for only
-two things:
+Purl processes audio in memory. It saves original and cleaned transcripts
+as local text files. Other software, including a clipboard manager or the
+app where you paste, may keep its own copy. Avoid dictating secrets.
+Purl contacts Hugging Face for models and GitHub for update checks and
+downloads. No dictation service receives your audio or text.
 
-1. **Model downloads**, from Hugging Face, when you ask for them in setup or
-   Settings.
-2. **The update check**, against this repo's GitHub Releases, a few seconds
-   after Purl starts and when you click **Check for updates**.
-
-Nothing is sent while you dictate. Smart cleanup runs as a helper program
-that only listens on your own computer (`127.0.0.1`).
-
-On macOS, **Learn corrections** (on by default) reads the text field Purl
-pasted into for up to 90 seconds after pasting (less once you stop
-editing), to learn words you fix by hand. Password fields are never read,
-and you can turn this off in Settings. Windows doesn't have this yet.
-
-Details: [docs/PRIVACY.md](docs/PRIVACY.md).
+On macOS, **Learn corrections** is off for new profiles. Existing settings
+are preserved. When enabled, Purl can read the field it pasted into for up
+to 90 seconds after pasting. Check **Settings → Learn corrections** to
+review your choice. See [Privacy](docs/PRIVACY.md) for details and deletion
+instructions.
 
 ## Benchmark
 
@@ -154,7 +165,7 @@ whole story in [docs/CASE-STUDY.md](docs/CASE-STUDY.md).
 | ONNX Runtime | Microsoft | MIT |
 | llama.cpp (`llama-server`) | | MIT |
 | Qwen3.5 (Smart cleanup) | Alibaba Cloud | Apache-2.0 |
-| Instrument Serif, Geist, Geist Mono fonts | | SIL Open Font License 1.1 |
+| Newsreader, Inter, Instrument Serif, Geist and Geist Mono fonts | | SIL Open Font License 1.1 |
 | LibriSpeech (benchmark only) | | CC-BY-4.0 |
 | whisper.cpp (benchmark baseline only, not in the app) | | MIT |
 
@@ -163,14 +174,10 @@ Inspired by [Handy](https://github.com/cjpais/Handy) and
 
 ## Contributing
 
-Issues and pull requests are welcome. Build from source:
-
-```bash
-cd app && npm ci && npm run tauri build
-```
-
-Tests, lint and project conventions are in [AGENTS.md](AGENTS.md).
-How releases are cut and signed: [docs/RELEASING.md](docs/RELEASING.md).
+See [AGENTS.md](AGENTS.md) for tests and project conventions, the
+[Cadence checklist](docs/CADENCE.md) for interface checks, and
+[Releasing](docs/RELEASING.md) for packaging. Please read
+[SECURITY.md](SECURITY.md) before reporting a sensitive issue.
 
 ## Licence
 

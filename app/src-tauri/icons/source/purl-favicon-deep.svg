@@ -1,2 +1,14 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><rect width="512" height="512" fill="#2A231E"/><g transform="translate(256,256) scale(0.78) translate(-256,-256)"><path d="M178 426 V218 A112 112 0 1 1 237.39 324.52" fill="none" stroke="#FCF8F1" stroke-width="54" stroke-linecap="round" stroke-linejoin="round"/><circle cx="264.0" cy="218.0" r="30" fill="#F3D36B"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="ink" x2="0" y2="1">
+      <stop stop-color="#462735"/><stop offset="1" stop-color="#2a1521"/>
+    </linearGradient>
+    <linearGradient id="peach" x1="0" x2="0.6" y1="0" y2="1">
+      <stop stop-color="#ffe4c3"/><stop offset="1" stop-color="#ff896a"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="220" fill="url(#ink)"/>
+  <g transform="translate(512 512) scale(20.5) translate(-18 -19)" fill="url(#peach)">
+    <g transform="skewX(-16) translate(5,0)"><path d="M2 37V19C2 10 5 7 10 5V28Q10 34 2 37Z"/><path d="M13 33V4Q16 3 21 3V23Q21 30 13 33Z"/><path d="M24 25V3C37 4 39 21 24 25Z"/></g>
+  </g>
+</svg>

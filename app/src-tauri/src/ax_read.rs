@@ -1,38 +1,12 @@
-//! macOS `FocusReader`: the only Accessibility read surface in the app.
-//! Everything above it works against `platform::FocusReader`, so no other
-//! module needs a Mac to be tested.
-//!
-//! `read()` returning None is ordinary, not exceptional: some target apps
-//! genuinely expose nothing (e.g. a canvas-only view with no focused
-//! element at all), and the feature no-ops there.
-//!
-//! Chromium-based apps — Chrome (Gmail, Google Chat) and Electron apps like
-//! VS Code — are *not* such a case, though they looked like one for two
-//! releases. **The route to the focused element was the bug, not the element.**
-//! `AXUIElementCreateSystemWide()` + `AXFocusedUIElement` is unreliable: it
-//! returns -25204 (cannotComplete, i.e. the target didn't answer in time) often
-//! enough that the feature never captured anything, and `AXFocusedApplication`
-//! on the system-wide element fails the same way. Going through the frontmost
-//! *application's* element answers immediately with a readable `AXTextArea`.
-//! `focused_element` therefore prefers the application route and keeps
-//! system-wide only as a fallback.
-//!
-//! Two earlier diagnoses were wrong and are recorded here so they aren't
-//! re-attempted: that Chromium withholds `AXValue` from non-AT callers (it does
-//! gate its tree, but that was not what broke this — VS Code hands over
-//! `AXValue` with no coaxing), and that the retry had to re-query because the
-//! handle went stale (it doesn't). `AXManualAccessibility` is kept only as a
-//! cheap nudge for Electron apps that genuinely withhold the tree; Chrome
-//! rejects it outright with -25205, so nothing may depend on it.
-//!
-//! `diagnose()` and the ignored `ax_live_focus_report` test exist because this
-//! surface cannot be unit-tested: `FocusReader` is mocked at exactly the
-//! boundary where these bugs live, so the suite passed green through both bad
-//! diagnoses. Measure here before believing anything about this file.
+//! macOS Accessibility. For paste, capture the identity of the focused
+//! editor without its text. For optional learning, query only the retained
+//! field after rechecking focus. The system-wide reader and its diagnostics
+//! are reserved for opt-in tests against a disposable editor.
 
 use crate::corrections::Snapshot;
 use crate::platform::FocusReader;
 
+#[cfg(test)]
 pub struct SystemReader;
 
 pub(crate) use mac::{field_for, Field};
@@ -53,6 +27,7 @@ mod mac {
 
     #[link(name = "ApplicationServices", kind = "framework")]
     extern "C" {
+        #[cfg(test)]
         fn AXUIElementCreateSystemWide() -> CFTypeRef;
         fn AXUIElementCreateApplication(pid: i32) -> CFTypeRef;
         fn AXUIElementCopyAttributeValue(
@@ -66,6 +41,7 @@ mod mac {
             value: CFTypeRef,
         ) -> AXError;
         fn AXUIElementGetPid(element: CFTypeRef, pid: *mut i32) -> AXError;
+        #[cfg(test)]
         fn AXUIElementCopyAttributeNames(element: CFTypeRef, names: *mut CFTypeRef) -> AXError;
     }
 
@@ -87,20 +63,28 @@ mod mac {
             encoding: u32,
         ) -> bool;
         fn CFStringGetLength(s: CFTypeRef) -> isize;
+        #[cfg(test)]
         fn CFArrayGetCount(a: CFTypeRef) -> isize;
+        #[cfg(test)]
         fn CFArrayGetValueAtIndex(a: CFTypeRef, idx: isize) -> CFTypeRef;
+        #[cfg(test)]
         fn CFDictionaryGetValue(d: CFTypeRef, key: CFTypeRef) -> CFTypeRef;
+        #[cfg(test)]
         fn CFNumberGetValue(n: CFTypeRef, the_type: isize, out: *mut c_void) -> bool;
         static kCFBooleanTrue: CFTypeRef;
     }
 
+    #[cfg(test)]
     #[link(name = "CoreGraphics", kind = "framework")]
     extern "C" {
         fn CGWindowListCopyWindowInfo(option: u32, relative_to: u32) -> CFTypeRef;
     }
 
+    #[cfg(test)]
     const K_CG_WINDOW_LIST_ON_SCREEN_ONLY: u32 = 1 << 0;
+    #[cfg(test)]
     const K_CG_NULL_WINDOW_ID: u32 = 0;
+    #[cfg(test)]
     const K_CF_NUMBER_SINT32_TYPE: isize = 3;
 
     /// The pid owning the frontmost on-screen window.
@@ -114,6 +98,7 @@ mod mac {
     ///
     /// CoreGraphics lists on-screen windows front-to-back; the first at layer 0
     /// is the frontmost real window (higher layers are menus, docks, overlays).
+    #[cfg(test)]
     fn frontmost_pid() -> Option<i32> {
         let info = Owned(unsafe {
             CGWindowListCopyWindowInfo(K_CG_WINDOW_LIST_ON_SCREEN_ONLY, K_CG_NULL_WINDOW_ID)
@@ -140,6 +125,7 @@ mod mac {
         None
     }
 
+    #[cfg(test)]
     fn cf_number_i32(n: CFTypeRef) -> Option<i32> {
         if n.is_null() {
             return None;
@@ -214,6 +200,7 @@ mod mac {
 
     /// The attribute names an element actually exposes. Names only — never
     /// values, so this cannot leak field contents into the log.
+    #[cfg(test)]
     fn attribute_names(element: CFTypeRef) -> Vec<String> {
         let mut out: CFTypeRef = std::ptr::null();
         let err = unsafe { AXUIElementCopyAttributeNames(element, &mut out) };
@@ -345,6 +332,7 @@ mod mac {
     /// while the application route returns a readable `AXTextArea` immediately.
     /// System-wide stays as a fallback for apps where the window list gives us
     /// no usable pid.
+    #[cfg(test)]
     fn focused_element() -> Option<(Owned, i32)> {
         if let Some(pid) = frontmost_pid() {
             let app = Owned(unsafe { AXUIElementCreateApplication(pid) });
@@ -380,8 +368,14 @@ mod mac {
     }
 
     // SAFETY: the retained immutable AX reference has one owner. Only
-    // CFEqual and CFRelease touch it after transfer to the pipeline thread.
+    // the owner can query its AX attributes or release the reference.
     unsafe impl Send for Field {}
+
+    impl FocusReader for Field {
+        fn read(&self) -> Option<Snapshot> {
+            snapshot_of(self.element.0)
+        }
+    }
 
     impl PartialEq for Field {
         fn eq(&self, other: &Self) -> bool {
@@ -389,13 +383,57 @@ mod mac {
         }
     }
 
+    // Embedded web views can initially report no focused object or the page
+    // itself. Reading the window’s direct children makes AppKit materialize
+    // the accessibility bridge. Always re-query the actual first responder;
+    // never infer a destination from the list of controls.
+    fn resolve_editor(app: CFTypeRef, pid: i32) -> Option<(Owned, String)> {
+        let focused = || {
+            let element = attr(app, "AXFocusedUIElement")?;
+            let role = to_string(attr(element.0, "AXRole")?.0)?;
+            Some((element, role))
+        };
+        let first = focused();
+        if first
+            .as_ref()
+            .is_some_and(|(_, role)| !is_pending_role(role))
+        {
+            return first;
+        }
+        let window = attr(app, "AXFocusedWindow")?;
+        if first.is_none() {
+            ensure_enhanced_accessibility(pid);
+        }
+        for delay in [25, 45, 65, 95] {
+            drop(attr(window.0, "AXChildren"));
+            std::thread::sleep(std::time::Duration::from_millis(delay));
+            let current = attr(app, "AXFocusedWindow")?;
+            // SAFETY: Both retained window references are live for CFEqual.
+            if !unsafe { CFEqual(window.0, current.0) } {
+                return None;
+            }
+            if let Some((element, role)) = focused() {
+                if !is_pending_role(&role) {
+                    return Some((element, role));
+                }
+                // WebKit can publish the page before its remote editor.
+                // Request the accessibility subtree without reading its text.
+                drop(attr(element.0, "AXChildren"));
+            }
+        }
+        None
+    }
+
+    fn is_pending_role(role: &str) -> bool {
+        matches!(role, "AXWebArea" | "AXScrollArea")
+    }
+
     pub(crate) fn field_for(pid: i32) -> Option<Field> {
         let app = Owned(unsafe { AXUIElementCreateApplication(pid) });
         if app.0.is_null() {
             return None;
         }
-        let field = attr(app.0, "AXFocusedUIElement")?;
-        let role = to_string(attr(field.0, "AXRole")?.0)?;
+        let (field, role) = resolve_editor(app.0, pid)?;
         if !matches!(role.as_str(), "AXTextField" | "AXTextArea" | "AXComboBox") {
             return None;
         }
@@ -411,6 +449,7 @@ mod mac {
         unsafe { CFEqual(frontmost.0, kCFBooleanTrue) }.then_some(Field { element: field })
     }
 
+    #[cfg(test)]
     pub fn read_focus() -> Option<Snapshot> {
         let (focused, _pid) = focused_element()?;
         snapshot_of(focused.0)
@@ -419,6 +458,7 @@ mod mac {
     /// What the Accessibility API actually reports about the focused element,
     /// for the log. Attribute *names*, roles and error codes only — never a
     /// field's contents, so this cannot leak what the user typed.
+    #[cfg(test)]
     pub(super) fn diagnose() -> String {
         let front = frontmost_pid();
 
@@ -471,6 +511,7 @@ mod mac {
     }
 }
 
+#[cfg(test)]
 impl FocusReader for SystemReader {
     fn read(&self) -> Option<Snapshot> {
         mac::read_focus()
@@ -503,6 +544,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "reads the active editor, use a disposable text field"]
     fn the_real_reader_never_panics_when_nothing_is_focused() {
         // Under `cargo test` no app is frontmost; the contract is None, not a
         // crash. This is the only test that touches the real FFI.
@@ -540,6 +582,7 @@ mod tests {
     // survive whatever this machine's focus happens to be, including no
     // Accessibility trust at all, and must always say something.
     #[test]
+    #[ignore = "inspects the active editor, use a disposable text field"]
     fn diagnose_always_returns_something_and_never_panics() {
         let d = SystemReader.diagnose();
         assert!(!d.is_empty(), "the failure path needs a reason to log");
@@ -561,12 +604,7 @@ mod tests {
         eprintln!("diagnose(): {}", SystemReader.diagnose());
         match SystemReader.read() {
             // Length, not contents — this prints to a terminal.
-            Some(s) => eprintln!(
-                "read(): OK id={:?} len={} secure={}",
-                s.id,
-                s.value.len(),
-                s.secure
-            ),
+            Some(s) => eprintln!("read(): OK len={} secure={}", s.value.len(), s.secure),
             None => eprintln!("read(): None — the feature would no-op here"),
         }
     }

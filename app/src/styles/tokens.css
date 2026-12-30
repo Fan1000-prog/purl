@@ -1,56 +1,75 @@
-/* App-specific neutral surfaces. The shared brand assets remain unchanged.
-   tests/contrast.mjs verifies these overrides in both themes. */
 @import "../brand/tokens.css";
+
+@font-face {
+  font-family: Inter;
+  src: url("../folio/Inter.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: Newsreader;
+  src: url("../folio/Newsreader.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+:root {
+  --font-reading: Newsreader, Georgia, serif;
+  --font-folio: Inter, system-ui, sans-serif;
+  --library: #321923;
+  --library-active: #4b303a;
+  --library-text: #fff8f2;
+  --library-muted: #d3b9c3;
+  --signal-ink: #ffb7a9;
+  --finish: #fff1e4;
+  --font-ui: Geist, var(--font-folio);
+  --font-display: var(--font-ui);
+  --paper-shadow: 0 1px 3px rgb(10 20 40 / 0.05), 0 5px 16px rgb(10 20 40 / 0.025);
+  --radius-lg: 15px;
+  --radius-xl: 15px;
+}
 
 :root,
 .theme-dark,
 [data-theme="dark"] {
-  --bg: #171B1A;
-  --surface: #232927;
-  --raised: #303735;
-  --text: #F1F5F3;
-  --muted: #ACB8B4;
-  --accent: #A3CABF;
-  --accent-ink: #142620;
-  --focus: var(--accent);
-  --line: #363E3B;
-  --control-line: #788781;
-  --bead: var(--accent);
-  --arc: var(--accent);
-  --scrim: rgb(17 23 21 / 0.6);
+  --bg: #211d20;
+  --surface: #2b2529;
+  --raised: #352d32;
+  --text: #f6ece2;
+  --muted: #bcadb0;
+  --accent: #ffbfaf;
+  --accent-ink: #301722;
+  --focus: #ffc3b5;
+  --line: #443a3f;
+  --control-line: #887980;
 }
 
 .theme-light,
 [data-theme="light"] {
-  --bg: #FAFBFA;
-  --surface: #EFF2F1;
-  --raised: #E5EAE8;
-  --text: #202724;
-  --muted: #55635F;
-  --accent: #305F55;
-  --accent-ink: #FFFFFF;
-  --focus: var(--accent);
-  --line: #D9DFDD;
-  --control-line: #778580;
-  --bead: var(--accent);
-  --arc: var(--accent);
-  --scrim: rgb(17 23 21 / 0.4);
+  --bg: #fffefa;
+  --surface: #f7f3ef;
+  --raised: #ffffff;
+  --text: #301f27;
+  --muted: #716263;
+  --accent: #321c2a;
+  --accent-ink: #ffffff;
+  --focus: #923e47;
+  --line: #eae4df;
+  --control-line: #8b7d78;
 }
 
 @media (prefers-color-scheme: light) {
   [data-theme="auto"] {
-    --bg: #FAFBFA;
-    --surface: #EFF2F1;
-    --raised: #E5EAE8;
-    --text: #202724;
-    --muted: #55635F;
-    --accent: #305F55;
-    --accent-ink: #FFFFFF;
-    --focus: var(--accent);
-    --line: #D9DFDD;
-    --control-line: #778580;
-    --bead: var(--accent);
-    --arc: var(--accent);
-    --scrim: rgb(17 23 21 / 0.4);
+    --bg: #fffefa;
+    --surface: #f7f3ef;
+    --raised: #ffffff;
+    --text: #301f27;
+    --muted: #716263;
+    --accent: #321c2a;
+    --accent-ink: #ffffff;
+    --focus: #923e47;
+    --line: #eae4df;
+    --control-line: #8b7d78;
   }
 }

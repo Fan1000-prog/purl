@@ -10,14 +10,14 @@ Rust core in `app/src-tauri`, TypeScript + Vite UI in `app/src`).
 
 | What | Command |
 |---|---|
-| Build the app | `cd app && npm ci && npm run tauri build` |
+| Build the app | `cd app && npm ci && npm run tauri build -- --no-bundle -- --locked` |
 | Rust tests | `cd app/src-tauri && cargo test` |
 | Lint | `cd app/src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings` |
 | UI build | `cd app && npm run build` |
 | Release script tests | `node --test scripts/*.test.mjs` |
 | Release smoke check | `cd app/src-tauri && cargo run -- --smoke` |
 | Fetch llama-server | `cd app && npm run fetch-llama` (runs before `tauri dev`/`build`; pinned tag + sha256 in `scripts/fetch-llama.mjs`) |
-| Real-model tests | `cargo run --example fetch_models [model-id]`, then `cargo test -- --ignored` |
+| Real-model tests | `cargo run --example fetch_models [model-id]`, then `cargo test --locked --test parakeet_real -- --ignored` |
 
 ## Conventions
 
@@ -32,3 +32,9 @@ Rust core in `app/src-tauri`, TypeScript + Vite UI in `app/src`).
 - Releases: see `docs/RELEASING.md`. Asset names are version-free and
   defined once in `scripts/release-assets.mjs`.
 - Example text says "Google Chat", never "Slack".
+
+
+See [Cadence](docs/CADENCE.md) for mock screens and the opt-in Mac editor test.
+Use [Security](SECURITY.md) before posting diagnostics or publishing a build.
+Live Accessibility tests can inspect the active text field. Run them only
+with a disposable editor focused.

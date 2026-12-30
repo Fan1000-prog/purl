@@ -109,7 +109,9 @@ function install() {
   const calls: MockControls["calls"] = [];
   let nextId = 1;
 
+  let phase = "idle";
   const emit = (event: string, payload: unknown) => {
+    if (event === "state") phase = payload === "recording" || payload === "processing" ? payload : "idle";
     for (const id of listeners.get(event) ?? []) callbacks.get(id)?.({ event, id, payload });
   };
 
@@ -166,12 +168,12 @@ function install() {
     paste_trust: trust.ax,
     learning_supported: window.__PURL_PLATFORM__ === "macos",
     hotkey: settings.hotkey,
-    state: "idle",
+    state: phase,
   });
 
   const demo = q.get("data") === "demo";
   const now = Math.floor(Date.now() / 1000);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = new Date().toLocaleDateString("sv-SE");
   const history = demo
     ? [
         { ts: now - 7200, raw: "um so can we move the standup to ten", cleaned: "Can we move the standup to 10?", used_llm: false, record_ms: 3000, transcribe_ms: 180, cleanup_ms: 2, words: 7 },
@@ -288,6 +290,14 @@ function install() {
     "plugin:updater|check": () => null,
   };
 
+  // The event plugin removes the callback before sending its unlisten command.
+  (window as any).__TAURI_EVENT_PLUGIN_INTERNALS__ = {
+    unregisterListener(event: string, id: number) {
+      listeners.set(event, (listeners.get(event) ?? []).filter((n) => n !== id));
+      callbacks.delete(id);
+    },
+  };
+
   (window as any).__TAURI_INTERNALS__ = {
     transformCallback(cb: Handler) {
       const id = nextId++;
@@ -297,7 +307,7 @@ function install() {
     invoke(cmd: string, args: any) {
       if (cmd === "plugin:event|listen") {
         listeners.set(args.event, [...(listeners.get(args.event) ?? []), args.handler]);
-        return Promise.resolve(nextId++);
+        return Promise.resolve(args.handler);
       }
       if (cmd === "plugin:event|unlisten") return Promise.resolve(null);
       calls.push({ cmd, args });

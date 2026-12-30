@@ -10,7 +10,7 @@ use std::time::Duration;
 pub enum InjectError {
     #[error("The destination changed. Select the original app and try again.")]
     TargetChanged,
-    #[error("Clipboard changed. Copy your text from Purl Home.")]
+    #[error("Clipboard changed. Copy your text from Dictation.")]
     ClipboardChanged,
     #[error("clipboard error: {0}")]
     Clipboard(String),
@@ -46,15 +46,32 @@ pub fn copy_to_clipboard(text: &str) -> Result<(), InjectError> {
         .map_err(|e| InjectError::Clipboard(e.to_string()))
 }
 
+#[cfg(target_os = "macos")]
+mod pasteboard;
+
+pub enum Snapshot {
+    Text(Option<String>),
+    #[cfg(target_os = "macos")]
+    Mac(pasteboard::Items),
+}
+
 /// The clipboard calls `inject` makes; a seam so tests needn't touch the
 /// real clipboard.
 trait Clipboard {
+    fn snapshot(&mut self) -> Result<Snapshot, InjectError> {
+        Ok(Snapshot::Text(self.get_text()))
+    }
     fn clear_text(&mut self);
     fn get_text(&mut self) -> Option<String>;
     fn set_text(&mut self, text: &str) -> Result<(), InjectError>;
 }
 
 impl Clipboard for arboard::Clipboard {
+    #[cfg(target_os = "macos")]
+    fn snapshot(&mut self) -> Result<Snapshot, InjectError> {
+        pasteboard::Items::read(&objc2_app_kit::NSPasteboard::generalPasteboard())
+            .map(Snapshot::Mac)
+    }
     fn clear_text(&mut self) {
         let _ = self.clear();
     }
@@ -92,7 +109,7 @@ pub enum PasteOutcome {
 }
 
 /// Inject `text` at the cursor of the frontmost app via clipboard + the OS
-/// paste chord, restoring whatever text was on the clipboard before. If the
+/// paste chord, restoring the previous clipboard contents on macOS and text elsewhere. If the
 /// paste keystroke fails, `text` is left on the clipboard so the user can
 /// paste it by hand. `InjectError::Clipboard` means `text` never reached the
 /// clipboard.
@@ -110,7 +127,7 @@ fn inject_with(
     text: &str,
     check: impl FnOnce() -> Result<(), InjectError>,
 ) -> Result<PasteOutcome, InjectError> {
-    let previous = cb.get_text();
+    let previous = cb.snapshot()?;
     cb.set_text(text)?;
     // Give the pasteboard a beat to settle before the paste keystroke.
     sleep(Duration::from_millis(80));
@@ -125,30 +142,32 @@ fn inject_with(
         return Err(InjectError::ClipboardChanged);
     }
     if let Err(e) = focus {
-        restore_if_unchanged(cb, previous.as_deref(), text);
+        restore_if_unchanged(cb, &previous, text);
         return Err(e);
     }
     injector.paste()?;
 
     // Let the target app read the clipboard before restoring it.
     sleep(Duration::from_millis(750));
-    if restore_if_unchanged(cb, previous.as_deref(), text) {
+    if restore_if_unchanged(cb, &previous, text) {
         Ok(PasteOutcome::Sent)
     } else {
         Ok(PasteOutcome::ClipboardChangedAfterSend)
     }
 }
 
-fn restore_if_unchanged(cb: &mut dyn Clipboard, previous: Option<&str>, ours: &str) -> bool {
-    if cb.get_text().as_deref() == Some(ours) {
-        if let Some(prev) = previous {
-            let _ = cb.set_text(prev);
-        } else {
+fn restore_if_unchanged(cb: &mut dyn Clipboard, previous: &Snapshot, ours: &str) -> bool {
+    if cb.get_text().as_deref() != Some(ours) {
+        return false;
+    }
+    match previous {
+        Snapshot::Text(Some(prev)) => cb.set_text(prev).is_ok(),
+        Snapshot::Text(None) => {
             cb.clear_text();
+            true
         }
-        true
-    } else {
-        false
+        #[cfg(target_os = "macos")]
+        Snapshot::Mac(items) => items.restore(&objc2_app_kit::NSPasteboard::generalPasteboard()),
     }
 }
 
@@ -162,12 +181,10 @@ const CAPTURE_SENTINEL: &str = "\u{2063}purl-capture\u{2063}";
 /// clipboard is already restored; when a selection IS returned the clipboard
 /// holds that selection and the caller must restore `previous_clipboard`
 /// after pasting the transformed result.
-pub fn capture_selection(
-    target: &Destination,
-) -> Result<(Option<String>, Option<String>), InjectError> {
+pub fn capture_selection(target: &Destination) -> Result<(Option<String>, Snapshot), InjectError> {
     let mut cb = arboard::Clipboard::new().map_err(|e| InjectError::Clipboard(e.to_string()))?;
     check_target(target)?;
-    let previous = cb.get_text().ok();
+    let previous = cb.snapshot()?;
 
     cb.set_text(CAPTURE_SENTINEL.to_string())
         .map_err(|e| InjectError::Clipboard(e.to_string()))?;
@@ -178,14 +195,14 @@ pub fn capture_selection(
         return Err(InjectError::ClipboardChanged);
     }
     if let Err(e) = focus.and_then(|_| crate::platform::injector().copy()) {
-        restore_if_unchanged(&mut cb, previous.as_deref(), CAPTURE_SENTINEL);
+        restore_if_unchanged(&mut cb, &previous, CAPTURE_SENTINEL);
         return Err(e);
     }
     // Give the frontmost app a beat to service the copy event.
     sleep(Duration::from_millis(180));
 
     if let Err(e) = check_target(target) {
-        restore_if_unchanged(&mut cb, previous.as_deref(), CAPTURE_SENTINEL);
+        restore_if_unchanged(&mut cb, &previous, CAPTURE_SENTINEL);
         return Err(e);
     }
     match cb.get_text() {
@@ -193,7 +210,7 @@ pub fn capture_selection(
             Ok((Some(text), previous))
         }
         _ => {
-            restore_if_unchanged(&mut cb, previous.as_deref(), CAPTURE_SENTINEL);
+            restore_if_unchanged(&mut cb, &previous, CAPTURE_SENTINEL);
             Ok((None, previous))
         }
     }
@@ -201,9 +218,9 @@ pub fn capture_selection(
 
 /// Put `text` back on the clipboard (used to restore what the user had
 /// before a transform).
-pub fn restore_clipboard(previous: &Option<String>, selection: &str) {
+pub fn restore_clipboard(previous: &Snapshot, selection: &str) {
     if let Ok(mut cb) = arboard::Clipboard::new() {
-        restore_if_unchanged(&mut cb, previous.as_deref(), selection);
+        restore_if_unchanged(&mut cb, previous, selection);
     }
 }
 
@@ -237,9 +254,9 @@ mod tests {
     #[test]
     fn restore_preserves_new_copies_and_clears_temporary_text() {
         let mut cb = FakeClipboard(Some("user copy".into()));
-        restore_if_unchanged(&mut cb, Some("old"), "ours");
+        restore_if_unchanged(&mut cb, &Snapshot::Text(Some("old".into())), "ours");
         assert_eq!(cb.0.as_deref(), Some("user copy"));
-        restore_if_unchanged(&mut cb, None, "user copy");
+        restore_if_unchanged(&mut cb, &Snapshot::Text(None), "user copy");
         assert_eq!(cb.0, None);
     }
 
